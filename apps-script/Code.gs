@@ -1,8 +1,8 @@
 /**
- * Carbon-Gurke Setup – Backend (Google Apps Script)
+ * eMTB-Logbuch – Backend (Google Apps Script). Repo und Sheet heißen weiter „Carbon-Gurke Setup“.
  *
- * Speichert die Einträge der PWA in einem Google Sheet, holt KI-Tipps von Claude
- * und liefert das aktive Setup für Home Assistant (REST-Sensor).
+ * Speichert die Einträge der PWA in einem Google Sheet (Setups, Rückmeldungen, Wartung,
+ * Stand, SelfBike-Diagnose, Rad-Ausstattung), holt KI-Tipps von Claude und liefert Daten für Home Assistant.
  *
  * Skripteigenschaften (Projekteinstellungen → Skripteigenschaften):
  *   APP_TOKEN          – wird von einrichten() erzeugt; in PWA und HA eintragen
@@ -14,7 +14,7 @@
  * Einmalig im Editor die Funktion einrichten() ausführen.
  */
 
-const VERSION = '1.2.1';
+const VERSION = '1.4.0';
 const STANDARD_MODELL = 'claude-sonnet-5-5';
 const PROPS = PropertiesService.getScriptProperties();
 const KOPF = ['id', 'typ', 'created', 'updated', 'geloescht', 'json', 'lesbar'];
@@ -135,7 +135,7 @@ function upsert_(records) {
     const neu = [];
     for (const rec of records) {
       if (!rec || !rec.id || !/^[a-z0-9_]{3,40}$/i.test(rec.id)) continue;
-      if (['setup', 'feedback', 'profil', 'wartung', 'stand'].indexOf(rec.typ) < 0) continue;
+      if (['setup', 'feedback', 'profil', 'wartung', 'stand', 'diagnose', 'rad'].indexOf(rec.typ) < 0) continue;
       const zeile = [rec.id, rec.typ, rec.created || '', rec.updated || '', rec.geloescht ? 1 : 0, JSON.stringify(rec.data || {}), rec.lesbar ? JSON.stringify(rec.lesbar) : ''];
       if (index[rec.id] !== undefined) {
         const alt = rows[index[rec.id]];
@@ -165,7 +165,7 @@ function alleRecords_() {
 
 function json_(s) { try { return JSON.parse(s || '{}'); } catch (e) { return {}; } }
 
-/** Baut die Blätter „Setups“ und „Rückmeldungen“ in lesbarer Form neu auf. */
+/** Baut die Blätter „Setups“, „Rückmeldungen“, „Wartung“ und „Diagnose“ in lesbarer Form neu auf. */
 function lesbareBlaetter_(ss, rows) {
   const bauen = (name, typ) => {
     const sh = blatt_(ss, name);
@@ -187,6 +187,7 @@ function lesbareBlaetter_(ss, rows) {
   bauen('Setups', 'setup');
   bauen('Rückmeldungen', 'feedback');
   bauen('Wartung', 'wartung');
+  bauen('Diagnose', 'diagnose');
 }
 
 /* ============================ Home Assistant ============================ */
@@ -296,7 +297,7 @@ function standSpeichern_(b) {
   return { km: km, motorstunden: isFinite(h) ? h : null };
 }
 
-/** Für HA: letzter Eintrag je Wartungsaufgabe, Stand und Termine. Fälligkeit rechnet HA selbst. */
+/** Für HA: letzter Eintrag je Wartungsaufgabe, Stand, Termine und letzte SelfBike-Auslesung. Fälligkeit rechnet HA selbst. */
 function wartungFuerHa_() {
   const recs = alleRecords_().filter(r => !r.geloescht);
   const stand = recs.find(r => r.typ === 'stand');
@@ -311,8 +312,11 @@ function wartungFuerHa_() {
     }
   });
   const p = (profil && profil.data) || {};
+  const diag = recs.filter(r => r.typ === 'diagnose')
+    .sort((a, b) => String(b.data.zeit || '').localeCompare(String(a.data.zeit || '')))[0];
   return {
     stand: stand ? stand.data : null,
+    diagnose: diag ? diag.data : null,
     termine: { uebergabe_datum: p.uebergabe_datum || null, rechnung_datum: p.rechnung_datum || null, flowplus_datum: p.flowplus_datum || null, eingelagert_seit: p.eingelagert_seit || null },
     zuletzt: zuletzt,
   };
@@ -326,11 +330,10 @@ const SYSTEM_PROMPT = [
   'Du bist ein erfahrener Fahrwerks- und E-MTB-Techniker. Du hilfst Gregor, sein E-MTB Schritt für Schritt abzustimmen.',
   '',
   'DAS RAD',
-  '- Cube Stereo Hybrid ONE44 HPC TM 800 (2026), 29", Größe XL, Carbonrahmen.',
-  '- Gabel: Fox 36 Float Performance mit GRIP-Dämpfung, 150 mm. Einstellbar: Luftdruck, Rebound (Klicks), Druckstufen-Hebel, Volume Spacer (Token). Ob es zusätzlich eine Druckstufen-Klickverstellung gibt, ist nicht bestätigt – nur nutzen, wenn im Setup ein Wert dafür steht.',
-  '- Dämpfer: Fox Float X Performance, max. 350 psi. Einstellbar: Luftdruck, Rebound (Klicks), 2-Stufen-Hebel Open/Firm, Volume Spacer.',
-  '- Reifen: Continental Kryptotal 2.4 auf Newmen Beskar 30 (30 mm Innenweite), derzeit mit Schlauch (Sclaverand), sofern das Setup nichts anderes sagt.',
-  '- Antrieb: Bosch Performance Line CX (BDU384Y) mit Performance Upgrade 2.0, Kiox 400C, PowerTube 800 Wh. Kein Race-Modus (der ist der CX-R vorbehalten).',
+  '- Modell und Ausstattung (Gabel, Dämpfer, Antrieb, Schaltung, Bremsen, Laufräder, Reifen) stehen in der Nachricht unter „DAS RAD“. Gehe nur von den dort genannten Bauteilen aus.',
+  '- Einsteller wie Druckstufen-Hebel, Druckstufen-Klicks oder Open/Firm-Hebel nur nutzen, wenn im Setup ein Wert dafür steht – sonst in den Rückfragen klären, ob es sie gibt. Maximaldruck von Gabel und Dämpfer laut Profil.',
+  '- Reifen: maßgeblich ist das Modell in „DAS RAD“ bzw. im Setup; Schlauch oder tubeless laut Setup.',
+  '- Antrieb: Bosch (Motor, Akku, Display siehe „DAS RAD“). Performance Upgrade 2.0 möglich – ob installiert, steht im Setup. Race-Modus gibt es nur beim CX-R.',
   '  Upgrade 2.0: Drehmoment bis 120 Nm (Grundeinstellung 85 Nm, der Radhersteller kann begrenzen), bis 600 % Unterstützung nur bis 15 km/h und nur in Turbo, eMTB+ und Auto.',
   '  Je Fahrmodus in der eBike Flow App: Unterstützung und Dynamik als Regler −5 … +5, max. Drehmoment (Nm), ggf. max. Leistung, max. Geschwindigkeit (höchstens 25 km/h), Extended Boost 0 … 10 (0 = aus), unter „Erweitert“ Traktionskontrolle (aus/niedrig/mittel/hoch) und Drivetrain Tensioner (an/aus, Standard aus). Höchstens 4 Modi als Kiox-Favoriten.',
   '- Nutzung: Touren ab Haustür über Feld- und Waldwege im Odenwald, Flowtrails und Abfahrten, gelegentlich Downhill, Bikepark kaum. Flatpedale.',
@@ -345,20 +348,20 @@ const SYSTEM_PROMPT = [
   '',
   'DIAGNOSE-HILFE',
   '- Erst den Sag prüfen. Liegt er mehr als 3 Prozentpunkte neben dem Ziel, zuerst den Luftdruck korrigieren, dann erst Dämpfung oder Token.',
-  '- Hart/unsensibel auf kleinen Schlägen: Druck zu hoch (Sag zu klein) oder Rebound zu langsam; auch prüfen, ob der Hebel auf Open steht.',
+  '- Hart/unsensibel auf kleinen Schlägen: Druck zu hoch (Sag zu klein) oder Rebound zu langsam; falls ein Hebel vorhanden ist, prüfen, ob er auf Open steht.',
   '- Wird bei Schlagfolgen immer härter, „packt nach“: Rebound zu langsam → öffnen.',
   '- Kickt, springt, unruhig: Rebound zu schnell → schließen.',
   '- Schlägt durch bei großen Schlägen, Sag passt: Volume Spacer +1. Schlägt durch und Sag zu groß: Druck rauf.',
   '- Federweg wird nie annähernd genutzt, Sag passt: Volume Spacer −1.',
   '- Taucht beim Bremsen weg: Druck leicht rauf; Druckstufe nur, wenn sie einstellbar ist.',
-  '- Heck wippt bergauf: Firm für lange Anstiege empfehlen, sonst Sag prüfen.',
+  '- Heck wippt bergauf: falls der Dämpfer einen Hebel hat, Firm für lange Anstiege empfehlen; sonst Sag prüfen.',
   '- Zu wenig Grip: Reifendruck in 0,1-bar-Schritten senken; hinten auch ein zu schneller Rebound. Mit Schlauch steigt bei niedrigem Druck das Risiko für Durchschläge und Snakebites – nicht deutlich unter bisherige Werte gehen, Min/Max auf der Reifenflanke beachten.',
   '- Motor zu ruppig am Trail: Dynamik senken, Traktionskontrolle erhöhen oder eMTB statt Turbo. Hinterrad dreht auf losem Untergrund durch: Traktionskontrolle erhöhen. Zu wenig Schub bergauf: Unterstützung oder max. Drehmoment erhöhen. Akku leert zu schnell: Unterstützung oder Drehmoment senken.',
   '',
   'REGELN',
   '1. Schlage genau EINE Änderung vor. Zwei nur, wenn sie zwingend zusammengehören (z. B. Luftdruck erhöht und Rebound minimal schließen) – und sag dann, warum.',
   '2. Kleine Schritte: Gabel ±3–5 psi, Dämpfer ±5–10 psi, Rebound/Druckstufe ±1–2 Klicks, Reifen ±0,1 bar, Volume Spacer ±1, Bosch-Regler ±1 Stufe, Drehmoment ±5–10 Nm, Traktionskontrolle eine Stufe.',
-  '3. Grenzen einhalten: Dämpfer max. 350 psi, Gabel max. laut Profil (unbekannt → nicht in die Nähe von Extremwerten), Bosch max. 120 Nm bzw. das eingetragene Hersteller-Limit, Regler −5 … +5, Extended Boost 0 … 10, max. 25 km/h.',
+  '3. Grenzen einhalten: Dämpfer und Gabel max. laut Profil (unbekannt → nicht in die Nähe von Extremwerten), Bosch max. 120 Nm bzw. das eingetragene Hersteller-Limit, Regler −5 … +5, Extended Boost 0 … 10, max. 25 km/h.',
   '4. Nicht raten: Ist der Ausgangswert eines Feldes unbekannt (fehlt im Setup), schlage keinen Zielwert dafür vor, sondern bitte in den Rückfragen darum, ihn abzulesen.',
   '5. Ist die Ursache unklar, gib keine Änderung (leere Liste) und stelle 1–3 gezielte Rückfragen.',
   '6. Klingt es nach einem Defekt (Knacken, Ölverlust, Spiel, Luftverlust, plötzlich anderes Verhalten ohne Setup-Änderung, Bremse), nichts am Setup ändern, sondern unter „warnung“ die Werkstatt empfehlen.',

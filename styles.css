@@ -1,13 +1,14 @@
 :root {
-  --bg: #232024;
-  --surface: #2e2b2f;
-  --surface-2: #383539;
-  --line: #45414a;
-  --text: #ecebe4;
-  --muted: #a7a59c;
-  --accent: #b2bb63;
-  --accent-ink: #1b1c10;
-  --accent-soft: rgba(178, 187, 99, .14);
+  /* Schiefer und Stahlblau */
+  --bg: #1e2229;
+  --surface: #2a2f38;
+  --surface-2: #333944;
+  --line: #3a404b;
+  --text: #e6e9ef;
+  --muted: #959cab;
+  --accent: #6f93c9;
+  --accent-ink: #0f2140;
+  --accent-soft: rgba(111, 147, 201, .15);
   --warn: #e2ad52;
   --warn-soft: rgba(226, 173, 82, .13);
   --err: #ec7a6e;
@@ -21,15 +22,15 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f1f0ea;
+    --bg: #eef0f3;
     --surface: #ffffff;
-    --surface-2: #f4f3ee;
-    --line: #dcdad0;
-    --text: #1e1d1a;
-    --muted: #67655c;
-    --accent: #5d6a1c;
+    --surface-2: #f4f6f8;
+    --line: #d5dae2;
+    --text: #1b1f26;
+    --muted: #5c6472;
+    --accent: #3f6aa8;
     --accent-ink: #ffffff;
-    --accent-soft: rgba(93, 106, 28, .1);
+    --accent-soft: rgba(63, 106, 168, .1);
     --warn: #9a6200;
     --warn-soft: rgba(154, 98, 0, .1);
     --err: #b23a2e;
@@ -110,26 +111,26 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hero {
   position: relative; overflow: hidden; margin-top: 16px;
   min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end;
-  padding: 20px; border: 0; color: #f1f0e8;
-  background: #29262a url('icons/hero-900.webp') 58% 30% / cover no-repeat;
+  padding: 20px; border: 0; color: #e6e9ef;
+  background: #1e2229 url('icons/hero-900.webp') 50% 30% / cover no-repeat;
 }
 .hero::before {
   content: ''; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(41, 38, 42, 0) 20%, rgba(41, 38, 42, .82) 62%, rgba(35, 32, 36, .97) 100%);
+  background: linear-gradient(180deg, rgba(30, 34, 41, 0) 20%, rgba(30, 34, 41, .82) 62%, rgba(30, 34, 41, .97) 100%);
 }
 @media (min-width: 760px) {
   .hero { min-height: 340px; background-image: url('icons/hero.webp'); background-position: 70% 40%; padding: 28px; }
-  .hero::before { background: linear-gradient(90deg, rgba(35, 32, 36, .97) 0%, rgba(41, 38, 42, .85) 38%, rgba(41, 38, 42, 0) 70%); }
+  .hero::before { background: linear-gradient(90deg, rgba(30, 34, 41, .97) 0%, rgba(30, 34, 41, .85) 38%, rgba(30, 34, 41, 0) 70%); }
   .hero > * { max-width: 52%; }
 }
 .hero > * { position: relative; }
-.hero .eyebrow { color: #c3cc72; }
+.hero .eyebrow { color: #9db7de; }
 .hero h2 { font-size: 2.1rem; }
-.hero .meta { color: #bdbbb2; font-size: .9rem; margin-top: 4px; }
-.hero .note { color: #dddcd3; }
-.hero .muted { color: #c2c0b7; }
-.hero .btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .22); color: #f1f0e8; }
-.hero .btn.primary { background: #b2bb63; border-color: #b2bb63; color: #1b1c10; }
+.hero .meta { color: #b3bac7; font-size: .9rem; margin-top: 4px; }
+.hero .note { color: #d6dbe4; }
+.hero .muted { color: #b9c0cc; }
+.hero .btn { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .22); color: #e6e9ef; }
+.hero .btn.primary { background: #6f93c9; border-color: #6f93c9; color: #0f2140; }
 .hero.empty { min-height: 380px; }
 
 /* Kacheln */
@@ -397,3 +398,16 @@ input[type=date] { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px
   .ptable th, .ptable td { border-bottom: 1px solid #bbb; color: #000; }
   .ptable a { color: #000; }
 }
+
+/* ---------- SelfBike-Import ---------- */
+.sbimport { border-color: var(--accent); margin-top: 14px; }
+.sbimport .subhead { margin-top: 14px; }
+.sbimport .warnbox, .sbimport .errbox { margin: 8px 0 0; }
+details.sbverlauf { margin-top: 12px; }
+details.sbverlauf > summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
+details.sbverlauf .timeline { margin-top: 8px; }
+
+/* ---------- Mein Rad ---------- */
+.radbox { padding: 0 16px 16px; }
+.radwahl { grid-column: 1 / -1; display: grid; gap: 6px; }
+.radwahl select, .radwahl input { width: 100%; }

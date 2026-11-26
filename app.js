@@ -1,8 +1,9 @@
 'use strict';
-/* Carbon-Gurke Setup – Logbuch für Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi
-   Daten: lokal (offline) + Google Apps Script (Sheet). KI: Claude über das Apps Script. */
+/* eMTB-Logbuch (Repo: Carbon-Gurke-Setup) – Logbuch für Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi
+   Daten: lokal (offline) + Google Apps Script (Sheet). KI: Claude über das Apps Script.
+   Ausstattung des Rads: rad.js („Mein Rad“). */
 
-const APP_VERSION = '1.2.2';
+const APP_VERSION = '1.4.0';
 const LS = { records: 'cgs.records.v1', queue: 'cgs.queue.v1', settings: 'cgs.settings.v1', meta: 'cgs.meta.v1' };
 
 /* =========================================================
@@ -11,29 +12,29 @@ const LS = { records: 'cgs.records.v1', queue: 'cgs.queue.v1', settings: 'cgs.se
 const ANLAESSE = ['Übergabe', 'Anpassung', 'KI-Vorschlag', 'Werkstatt', 'Saisonwechsel', 'Test'];
 
 const SECTIONS = [
-  { key: 'gabel', titel: 'Gabel (vorne)', kurz: 'Gabel', untertitel: 'Fox 36 Float Performance GRIP · 150 mm', felder: [
+  { key: 'gabel', titel: 'Gabel (vorne)', kurz: 'Gabel', untertitel: 'Federgabel', felder: [
     { k: 'druck_psi', l: 'Luftdruck', u: 'psi', t: 'num', btn: 5, top: true },
     { k: 'sag_mm', l: 'Sag gemessen', u: 'mm', t: 'num', btn: 1, sag: 'gabel', hint: 'wird in % umgerechnet (Federweg aus dem Profil)' },
     { k: 'sag_pct', l: 'Sag', u: '%', t: 'num', btn: 1, ziel: 'sag_ziel_gabel', top: true },
     { k: 'rebound_klicks', l: 'Rebound', u: 'Klicks', t: 'num', btn: 1, hint: 'von ganz zu gezählt (im Uhrzeigersinn ganz rein = 0)', top: true },
-    { k: 'hebel', l: 'Druckstufen-Hebel', t: 'select', opt: ['Open', 'Medium', 'Firm'], top: true },
+    { k: 'hebel', l: 'Druckstufen-Hebel', t: 'select', opt: ['Open', 'Medium', 'Firm'], top: true, hint: 'nur falls an deiner Gabel vorhanden – bei der Übergabe prüfen' },
     { k: 'druckstufe_klicks', l: 'Druckstufe', u: 'Klicks', t: 'num', btn: 1, hint: 'nur falls an deiner Gabel einstellbar – am Rad prüfen' },
     { k: 'token', l: 'Volume Spacer (Token)', u: 'Stk.', t: 'num', btn: 1, top: true },
   ]},
-  { key: 'daempfer', titel: 'Dämpfer (hinten)', kurz: 'Dämpfer', untertitel: 'Fox Float X Performance', felder: [
+  { key: 'daempfer', titel: 'Dämpfer (hinten)', kurz: 'Dämpfer', untertitel: 'Dämpfer', felder: [
     { k: 'druck_psi', l: 'Luftdruck', u: 'psi', t: 'num', btn: 5, top: true },
     { k: 'sag_mm', l: 'Sag gemessen', u: 'mm', t: 'num', btn: 1, sag: 'daempfer', hint: 'am Dämpferschaft (O-Ring) – Hub im Profil eintragen' },
     { k: 'sag_pct', l: 'Sag', u: '%', t: 'num', btn: 1, ziel: 'sag_ziel_daempfer', top: true },
     { k: 'rebound_klicks', l: 'Rebound', u: 'Klicks', t: 'num', btn: 1, hint: 'von ganz zu gezählt', top: true },
-    { k: 'hebel', l: 'Hebel', t: 'select', opt: ['Open', 'Firm'], top: true },
+    { k: 'hebel', l: 'Hebel', t: 'select', opt: ['Open', 'Firm'], top: true, hint: 'nur eintragen, falls dein Dämpfer einen Hebel hat' },
     { k: 'spacer', l: 'Volume Spacer', u: 'Stk.', t: 'num', btn: 1, top: true },
   ]},
-  { key: 'reifen', titel: 'Reifen', kurz: 'Reifen', untertitel: 'Continental Kryptotal 2.4 · Newmen Beskar 30', felder: [
+  { key: 'reifen', titel: 'Reifen', kurz: 'Reifen', untertitel: 'Reifen und Laufräder', felder: [
     { k: 'vorne_bar', l: 'Druck vorne', u: 'bar', t: 'num', btn: 0.1, top: true },
     { k: 'hinten_bar', l: 'Druck hinten', u: 'bar', t: 'num', btn: 0.1, top: true },
     { k: 'system', l: 'System', t: 'select', opt: ['Schlauch', 'Tubeless'], top: true },
-    { k: 'modell_vorne', l: 'Reifen vorne', t: 'text', ph: 'z. B. Kryptotal Fr 2.4', ki: false },
-    { k: 'modell_hinten', l: 'Reifen hinten', t: 'text', ph: 'z. B. Kryptotal Re 2.4', ki: false },
+    { k: 'modell_vorne', l: 'Reifen vorne', t: 'text', ph: 'z. B. Nobby Nic 2.6', ki: false },
+    { k: 'modell_hinten', l: 'Reifen hinten', t: 'text', ph: 'z. B. Nobby Nic 2.6', ki: false },
   ]},
   { key: 'cockpit', titel: 'Cockpit & Sitzposition', kurz: 'Cockpit', untertitel: 'Sattel, Lenker, Bremshebel', felder: [
     { k: 'sattelhoehe_mm', l: 'Sattelhöhe', u: 'mm', t: 'num', btn: 1, hint: 'Tretlagermitte bis Satteloberkante · Startwert 775 mm', top: true },
@@ -52,7 +53,7 @@ const SECTIONS = [
   ]},
 ];
 
-/* Fahrmodi Performance Line CX (BDU384Y). Race = nur CX-R, Cargo = nur Cargo Line/PX, Limit = nur S-Pedelec → nicht aufgeführt */
+/* Fahrmodi Performance Line CX (Gen 5). Race = nur CX-R, Cargo = nur Cargo Line/PX, Limit = nur S-Pedelec → nicht aufgeführt */
 const BOSCH_MODI = ['Eco', 'Eco+', 'Tour', 'Tour+', 'Sport', 'Sprint', 'Auto', 'eMTB', 'eMTB+', 'Turbo'];
 const MODI_600 = ['Turbo', 'eMTB+', 'Auto'];
 const MODI_BOOST_STANDARD = ['eMTB', 'eMTB+'];
@@ -86,7 +87,7 @@ const PROFIL_FELDER = [
   { k: 'gabel_federweg_mm', l: 'Gabel-Federweg', u: 'mm', d: 150, btn: 5 },
   { k: 'gabel_max_psi', l: 'Gabel max. Druck (Aufkleber)', u: 'psi', d: null, btn: 5 },
   { k: 'daempfer_hub_mm', l: 'Dämpfer-Hub (für Sag-Rechner)', u: 'mm', d: null, btn: 1 },
-  { k: 'daempfer_max_psi', l: 'Dämpfer max. Druck', u: 'psi', d: 350, btn: 5 },
+  { k: 'daempfer_max_psi', l: 'Dämpfer max. Druck (Aufkleber)', u: 'psi', d: null, btn: 5 },
   { k: 'sag_ziel_gabel', l: 'Sag-Ziel Gabel', u: '%', d: 20, btn: 1 },
   { k: 'sag_ziel_daempfer', l: 'Sag-Ziel Dämpfer', u: '%', d: 30, btn: 1 },
 ];
@@ -174,7 +175,7 @@ function profilWert(k) { return profil()[k]; }
    Speicher & Sync
    ========================================================= */
 const store = { records: {}, queue: [], settings: { url: '', token: '' }, meta: { lastSync: null, lastError: null } };
-const ui = { view: 'aktiv', syncing: false, editor: null, ki: { text: '', untergrund: '', strecke: '', laden: false, ergebnis: null, fehler: null, feedbackId: null } };
+const ui = { view: 'aktiv', syncing: false, editor: null, simport: null, ki: { text: '', untergrund: '', strecke: '', laden: false, ergebnis: null, fehler: null, feedbackId: null } };
 
 function loadStore() {
   try { store.records = JSON.parse(localStorage.getItem(LS.records)) || {}; } catch { store.records = {}; }
@@ -271,7 +272,7 @@ async function sync() {
   try {
     if (store.queue.length) {
       const ids = [...store.queue];
-      const lesbarFuer = r => r.typ === 'setup' ? lesbar(r) : r.typ === 'feedback' ? lesbarFeedback(r) : r.typ === 'wartung' ? lesbarWartung(r) : null;
+      const lesbarFuer = r => r.typ === 'setup' ? lesbar(r) : r.typ === 'feedback' ? lesbarFeedback(r) : r.typ === 'wartung' ? lesbarWartung(r) : r.typ === 'diagnose' ? lesbarDiagnose(r) : null;
       const recs = ids.map(id => store.records[id]).filter(Boolean).map(r => ({ ...r, lesbar: lesbarFuer(r) }));
       const sent = new Map(recs.map(r => [r.id, r.updated]));
       await apiPost({ action: 'upsert', records: recs });
@@ -420,7 +421,7 @@ function feldTypText(f) {
 }
 const BOSCH_HINWEISE = [
   'BOSCH-HINWEISE (Stand eBike Flow 1.38 und Performance Upgrade 2.0 – gelten vorrangig):',
-  '- Motor: Performance Line CX (BDU384Y). Kein Race-Modus (nur CX-R), kein Cargo, kein Limit.',
+  '- Motor: siehe DAS RAD. Race-Modus gibt es nur beim CX-R, Cargo und Limit hier nicht.',
   '- Unterstützung und Dynamik sind Regler von −5 bis +5 (ganze Stufen). Laut Prüfstandstest (Velomotion) in Turbo: 0 ≈ 340 %, +2 ≈ 400 %, +5 ≈ 600 %. 600 % gibt es nur bis 15 km/h und nur in Turbo, eMTB+ und Auto.',
   '- Max. Drehmoment bis 120 Nm (Grundwert 85 Nm), sofern das eingetragene Hersteller-Limit nicht niedriger ist.',
   '- Extended Boost: Stufe 0 (aus) bis 10 (max. ca. 2 m Nachlauf), je Modus.',
@@ -433,11 +434,16 @@ function kiNachricht(fb) {
   const d = s.data;
   const p = profil();
   const L = [];
+  const r = rad();
+  L.push('DAS RAD (von Gregor in der App gepflegt)');
+  L.push(`- Modell: ${r.modell}`);
+  for (const t of RAD_TEILE) if (r.teile[t.k]) L.push(`- ${t.l}: ${r.teile[t.k]}`);
+  L.push('');
   L.push('FAHRERPROFIL');
   L.push(`- Körpergröße ${p.groesse_cm ?? 'unbekannt'} cm, Körpergewicht ${p.gewicht_kg ?? 'unbekannt'} kg${getPath(d, 'kontext.gewicht_kg') ? `, mit Ausrüstung ${fmtNum(getPath(d, 'kontext.gewicht_kg'))} kg` : ''}`);
   L.push(`- Gabel-Federweg ${p.gabel_federweg_mm ?? 'unbekannt'} mm · Dämpfer-Hub ${p.daempfer_hub_mm ?? 'unbekannt'} mm`);
   L.push(`- Sag-Ziel Gabel ${p.sag_ziel_gabel ?? 20} %, Dämpfer ${p.sag_ziel_daempfer ?? 30} %`);
-  L.push(`- Maximaldruck Dämpfer ${p.daempfer_max_psi ?? 'unbekannt'} psi · Gabel ${p.gabel_max_psi ?? 'unbekannt (steht auf dem Aufkleber am Gabelholm)'}${p.gabel_max_psi ? ' psi' : ''}`);
+  L.push(`- Maximaldruck Dämpfer ${p.daempfer_max_psi ?? 'unbekannt (steht auf dem Aufkleber am Dämpfer)'}${p.daempfer_max_psi ? ' psi' : ''} · Gabel ${p.gabel_max_psi ?? 'unbekannt (steht auf dem Aufkleber am Gabelholm)'}${p.gabel_max_psi ? ' psi' : ''}`);
   L.push('');
   L.push(`AKTIVES SETUP: „${d.name || 'ohne Namen'}“ (${d.anlass || '–'}), aktiv seit ${fmtDate(d.aktiviert_am || s.created)}`);
   for (const f of FIELDS) {
@@ -540,7 +546,21 @@ async function kiAnfrage() {
 /* =========================================================
    Rendering
    ========================================================= */
+/* Untertitel der Setup-Karten aus „Mein Rad“ */
+function untertitelVon(s) {
+  const t = rad().teile;
+  if (s.key === 'gabel') return t.gabel || s.untertitel;
+  if (s.key === 'daempfer') return t.daempfer || s.untertitel;
+  if (s.key === 'reifen') {
+    const reifen = !t.reifen_hinten || t.reifen_vorne === t.reifen_hinten ? t.reifen_vorne : `${t.reifen_vorne || '–'} / ${t.reifen_hinten}`;
+    return [reifen, t.laufraeder].filter(Boolean).join(' · ') || s.untertitel;
+  }
+  return s.untertitel;
+}
 function render() {
+  wartungsplanAktualisieren(); // Grenzwerte und Aufgaben hängen an „Mein Rad“
+  const bs = $('.brand-s');
+  if (bs) bs.textContent = rad().modell.replace(/^Cube /, '');
   const navView = { editor: 'aktiv', 'wartung-edit': 'wartung', bericht: 'wartung' }[ui.view] || ui.view;
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.view === navView));
   document.body.classList.toggle('editing', ui.view === 'editor' || ui.view === 'wartung-edit');
@@ -563,7 +583,7 @@ function sectionKarte(s, data) {
     .map(f => ({ f, v: getPath(data, `${s.key}.${f.k}`) }))
     .filter(x => !isEmpty(x.f, x.v));
   return `<section class="card">
-    <header class="card-h"><h3>${esc(s.titel)}</h3><span class="sub">${esc(s.untertitel)}</span></header>
+    <header class="card-h"><h3>${esc(s.titel)}</h3><span class="sub">${esc(untertitelVon(s))}</span></header>
     ${kacheln.length ? `<div class="tiles">${kacheln.map(x => kachel(x.f, x.v)).join('')}</div>` : '<p class="muted small">Noch nichts eingetragen.</p>'}
   </section>`;
 }
@@ -588,7 +608,7 @@ function boschKarte(data) {
   const globalInfo = BOSCH_GLOBAL.filter(f => !isEmpty(f, g[f.k])).map(f => `${f.l}: ${display(f, g[f.k])}`);
   const zeile = (m, pos) => `<li><span class="pos">${pos ?? '·'}</span><span class="mode">${esc(m)}</span><span class="mode-d">${esc(modusKurz(m, modi[m] || {})) || '<span class="muted">keine Werte</span>'}</span></li>`;
   return `<section class="card span2">
-    <header class="card-h"><h3>Bosch Performance Line CX</h3><span class="sub">Fahrmodi · Kiox 400C</span></header>
+    <header class="card-h"><h3>${esc((rad().teile.motor || 'Bosch').replace(/ \(.*\)$/, ''))}</h3><span class="sub">Fahrmodi${rad().teile.display ? ` · ${esc(rad().teile.display.replace(/^Bosch /, ''))}` : ''}</span></header>
     ${liste.length ? `<div class="eyebrow">Auf dem Kiox</div><ol class="modes">${liste.map(x => zeile(x.m, x.pos)).join('')}</ol>` : '<p class="muted small">Noch keine Kiox-Favoriten eingetragen.</p>'}
     ${weitere.length ? `<div class="eyebrow">Weitere Modi</div><ol class="modes">${weitere.map(m => zeile(m, null)).join('')}</ol>` : ''}
     ${globalInfo.length ? `<p class="small muted">${esc(globalInfo.join(' · '))}</p>` : ''}
@@ -729,6 +749,7 @@ function viewMehr() {
   const p = profil();
   const n = store.queue.length;
   return `<h2 class="pagetitle">Mehr</h2>
+  ${radKarte()}
   <section class="card">
     <header class="card-h"><h3>Backend (Google Apps Script)</h3><span class="sub">Speicher im Google Sheet, KI-Tipps, Home Assistant</span></header>
     <label class="lbl" for="set-url">Web-App-URL</label>
@@ -816,7 +837,7 @@ function editorHtml(e) {
   const d = e.data;
   const hl = e.hl || new Set();
   const sec = s => `<details class="card fsec" ${s.key === 'kontext' ? '' : 'open'}>
-      <summary><span><strong>${esc(s.titel)}</strong><span class="sub">${esc(s.untertitel)}</span></span></summary>
+      <summary><span><strong>${esc(s.titel)}</strong><span class="sub">${esc(untertitelVon(s))}</span></span></summary>
       <div class="form">${s.felder.map(f => frow(FIELD_MAP.get(`${s.key}.${f.k}`), d, hl)).join('')}</div>
     </details>`;
   const modusBlock = m => {
@@ -1084,7 +1105,7 @@ document.addEventListener('click', async ev => {
       const blob = new Blob([JSON.stringify({ app: 'carbon-gurke-setup', version: APP_VERSION, exportiert: nowIso(), records: Object.values(store.records) }, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `carbon-gurke-setup_${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `emtb-logbuch_${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       break;
@@ -1118,10 +1139,11 @@ document.addEventListener('change', async ev => {
   if (el.id === 'import-file' && el.files && el.files[0]) {
     try {
       const j = JSON.parse(await el.files[0].text());
+      if (j && typeof j.format === 'string' && j.format.startsWith('ebike-backup/')) throw new Error('Das ist ein SelfBike-Backup – bitte unter „Wartung → Aus SelfBike importieren“ einlesen.');
       const recs = Array.isArray(j.records) ? j.records : [];
       let n = 0;
       for (const r of recs) {
-        if (!r || !r.id || !['setup', 'feedback', 'profil', 'wartung', 'stand'].includes(r.typ)) continue;
+        if (!r || !r.id || !['setup', 'feedback', 'profil', 'wartung', 'stand', 'diagnose', 'rad'].includes(r.typ)) continue;
         const lokal = store.records[r.id];
         if (!lokal || (r.updated || '') > (lokal.updated || '')) { store.records[r.id] = migriere(r); if (!store.queue.includes(r.id)) store.queue.push(r.id); n++; }
       }

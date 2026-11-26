@@ -1,11 +1,18 @@
-# Carbon-Gurke Setup
+# eMTB-Logbuch
 
-Logbuch für das Setup des Cube Stereo Hybrid ONE44 HPC TM 800: Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi, mit KI-Tipps von Claude.
+Logbuch für Setup, Wartung und Diagnose eines E-Mountainbikes: Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi, mit KI-Tipps von Claude. Vorgabe ist das Cube Stereo Hybrid ONE44 HPC Race 800 (2026); unter **Mehr → Mein Rad** lässt sich jedes Bauteil ändern.
+
+Repo, Apps-Script-Projekt, Sheet und Drive-Ordner heißen aus Kompatibilitätsgründen weiter „Carbon-Gurke“.
 
 **App:** https://morbus86.github.io/Carbon-Gurke-Setup/
 
 ## Funktionen
 
+- **Mein Rad** (Tab „Mehr“): Modell und Bauteile – Federgabel, Dämpfer, Motor, Akku, Display, Bedienteil, Schaltung, Kassette, Kette, Bremse, Bremsscheiben, Laufräder, Reifen vorne/hinten, Sattelstütze.
+  - Jedes Bauteil per Auswahlliste oder „Andere – selbst eintragen“. Die Listen enthalten die Ausstattung der Cube Stereo Hybrid ONE44 HPC-Modelle 2026 (Race, TM, SLX, SLX Evo, AT, SLT), soweit aus Händler-Datenblättern belegt.
+  - „Ausstattung des Modells übernehmen“ setzt alle belegten Bauteile eines Modells auf einmal.
+  - Grenzwerte für die Wartung (Bremsbelag, Bremsscheibe, Kettenlängung) werden bei bekannten Teilen automatisch gesetzt: Shimano-Bremse ≤ 0,5 mm Belagmaterial, Shimano-Scheibe ≤ 1,5 mm, SRAM-Belag ≤ 3 mm mit Trägerplatte, 11–13-fach-Kette 0,5 %, SRAM T-Type 0,8 %. Bei eigener Eingabe trägst du sie selbst ein.
+  - Die Bauteile stehen in den Setup-Karten, im Bericht und gehen in jeden KI-Tipp ein. W13 (AXS-Pod) ist nur bei SRAM-AXS-Schaltung aktiv.
 - **Setup als Versionen.** Jede Änderung wird als neue Version gespeichert. Der Verlauf zeigt pro Version, was sich geändert hat (z. B. „Gabel · Luftdruck 85 psi → 80 psi“). Alte Stände kannst du wieder aktivieren.
 - **Felder:**
   - Gabel: Druck, Sag, Rebound, Hebel, Druckstufe, Token
@@ -20,12 +27,19 @@ Logbuch für das Setup des Cube Stereo Hybrid ONE44 HPC TM 800: Fahrwerk, Reifen
 - **Offline:** Ohne Netz wird lokal gespeichert und später synchronisiert. KI-Tipps brauchen Netz.
 - **Home Assistant:** Ein REST-Sensor holt das aktive Setup mit allen Werten.
 - **Wartung** (Tab „Wartung“):
-  - Aufgaben **W01–W18** aus dem Wartungsplan mit Fälligkeit nach km, Motorstunden oder Zeit. Es gilt, was zuerst eintritt.
+  - Aufgaben **W01–W18** aus dem Wartungsplan (W13 entfällt beim Race 800) mit Fälligkeit nach km, Motorstunden oder Zeit. Es gilt, was zuerst eintritt.
   - Einträge mit Datum, km, Motorstunden, Werkstatt, Kosten, „Serviceheft gestempelt“, „HUK-relevant“ und „Verschleißgrenze erreicht“.
-  - Messwerte: Kettenlängung, Beläge, Scheiben. Die App warnt bei Grenzwerten (0,8 % bzw. ≤ 3 mm).
+  - Messwerte: Kettenlängung, Beläge, Scheiben. Die App warnt bei Grenzwerten: Kette ab 0,5 %, Belag (ohne Trägerplatte) ≤ 0,5 mm, Scheibe ≤ 1,5 mm.
   - **Belege** (Rechnung, Bosch-Diagnoseprotokoll, Fotos) landen im Google-Drive-Ordner „Carbon-Gurke Belege“. Fotos werden vor dem Hochladen verkleinert.
   - **Bericht** mit Filter (Zeitraum, nur HUK, nur Werkstatt), zum Drucken oder als PDF.
-  - **Stand** (km, Motorstunden) erst manuell, später automatisch aus Home Assistant.
+  - **Stand** (km, Motorstunden) manuell, per SelfBike-Import oder später automatisch aus Home Assistant.
+- **SelfBike-Import** (Tab „Wartung“ → „Aus SelfBike importieren“):
+  - In [SelfBike](https://bike.selfcoder.de) das Rad per USB-Datenkabel verbinden und **„Backup jetzt speichern“** tippen. Das liest nur aus und ändert nichts am Rad. Die Datei `ebike-backup-….json` landet auf dem Handy im Download-Ordner.
+  - In dieser App die Datei wählen. Sie wird nur im Browser gelesen. Vor dem Speichern zeigt die App, was sich ändert (Stand alt → neu) und welche Werte in den Diagnose-Verlauf kommen.
+  - Übernommen werden nur ausgewählte Werte: km, Motorstunden, Betriebszeit, Akku (Gesundheit, Ladezyklen, Energie, Tiefentladungen, Temperaturen), Softwarestände, nächster Service, Tuning-Erkennung, Fahrmodi, Licht.
+  - **Nicht** übernommen: Seriennummern, Bike-ID, Akku-Schlüsselnummer, Rahmennummer, Rohdaten. Von der Bike-ID bleibt nur eine Prüfsumme, damit die App ein anderes Rad erkennt.
+  - Der Stand wird nur aktualisiert, wenn die Datei neuer ist als der gespeicherte Stand. Warnungen gibt es bei kleinerem Kilometerstand, anderem Rad und doppeltem Import.
+  - Erkanntes Format: `ebike-backup/1` (SelfBike 1.9.77). Ändert SelfBike das Format, meldet die App das, statt falsche Werte zu übernehmen.
 
 **Konvention:** Klicks werden immer von ganz zu gezählt. Im Uhrzeigersinn ganz eindrehen ergibt 0, ab da gegen den Uhrzeigersinn zählen.
 
@@ -91,6 +105,7 @@ Ein KI-Tipp kostet mit Sonnet 5.5 grob 1–2 Cent. Das ist geschätzt bei etwa 4
   - Blatt `Setups`: lesbare Tabelle
   - Blatt `Rückmeldungen`: Rückmeldungen und KI-Tipps
   - Blatt `Wartung`: Wartungsprotokoll mit Links zu den Belegen
+  - Blatt `Diagnose`: SelfBike-Auslesungen (ohne Seriennummern und IDs)
 - Die Belege liegen im Drive-Ordner „Carbon-Gurke Belege“. Sie sind nicht freigegeben, nur du kannst sie öffnen.
 - URL und Token stehen nur im Browser-Speicher deines Geräts.
 - Eine Sicherung als JSON gibt es unter **Mehr → Exportieren**.
@@ -110,7 +125,7 @@ Ein KI-Tipp kostet mit Sonnet 5.5 grob 1–2 Cent. Das ist geschätzt bei etwa 4
 | Aufruf | Zweck |
 |---|---|
 | `GET …/exec?action=aktiv&token=…` | aktives Setup (REST-Sensor) |
-| `GET …/exec?action=wartung&token=…` | letzter Eintrag je Aufgabe W01–W17, Stand, Termine. Die Fälligkeit rechnet HA. |
+| `GET …/exec?action=wartung&token=…` | letzter Eintrag je Aufgabe W01–W18, Stand, Termine, letzte SelfBike-Auslesung (`diagnose`). Die Fälligkeit rechnet HA. |
 | `POST …/exec` mit `{"action":"stand","token":"…","km":123.4,"motorstunden":7}` | Kilometerstand und Motorstunden, z. B. aus der Bosch-Integration |
 
 Die Erinnerungen in HA (Telegram mit „Erledigt“) kommen, sobald die Bosch-Integration nach der Übergabe läuft.

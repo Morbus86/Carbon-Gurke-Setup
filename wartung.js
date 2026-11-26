@@ -1,7 +1,8 @@
 'use strict';
-/* Carbon-Gurke Setup – Wartung
-   Aufgaben aus dem Wartungsplan (W01–W17), Fälligkeit nach km / Motorstunden / Zeit,
-   Protokoll mit Messwerten für die HUK und Belegen (Google Drive über das Apps Script).
+/* eMTB-Logbuch – Wartung
+   Aufgaben aus dem Wartungsplan (W01–W18, abhängig von „Mein Rad“), Fälligkeit nach km / Motorstunden / Zeit,
+   Protokoll mit Messwerten für die HUK und Belegen (Google Drive über das Apps Script),
+   Import von SelfBike-Backups (Stand + Diagnose-Verlauf).
    Nutzt die globalen Helfer aus app.js. */
 
 const WER_PRIVAT = 'Privat (selbst)';
@@ -13,40 +14,78 @@ const BELEG_TYPEN = ['Rechnung', 'Bosch-Diagnoseprotokoll', 'Serviceheft (Foto)'
 const FREIE_ARTEN = ['Reparatur', 'Teiletausch', 'Sturz / Unfall', 'Sonstiges'];
 const BELEG_MAX_BYTES = 10 * 1024 * 1024;
 
-const MESSWERTE = [
-  { k: 'kette_pct', l: 'Kettenlängung', u: '%', btn: 0.05, grenze: { op: '>=', v: 0.8 }, hint: 'Tausch ab 0,8 % (SRAM T-Type)' },
-  { k: 'belag_vorn_mm', l: 'Bremsbelag vorne', u: 'mm', btn: 0.1, grenze: { op: '<=', v: 3 }, hint: 'Belag + Trägerplatte · Tausch bei ≤ 3 mm (SRAM)' },
-  { k: 'belag_hinten_mm', l: 'Bremsbelag hinten', u: 'mm', btn: 0.1, grenze: { op: '<=', v: 3 }, hint: 'Belag + Trägerplatte · Tausch bei ≤ 3 mm (SRAM)' },
-  { k: 'scheibe_vorn_mm', l: 'Bremsscheibe vorne', u: 'mm', btn: 0.05, hint: 'min. 1,7 mm (2,0-mm-Scheibe) bzw. 1,55 mm (1,85-mm-Scheibe)' },
-  { k: 'scheibe_hinten_mm', l: 'Bremsscheibe hinten', u: 'mm', btn: 0.05, hint: 'min. 1,7 mm (2,0-mm-Scheibe) bzw. 1,55 mm (1,85-mm-Scheibe)' },
-];
-const MESS_MAP = new Map(MESSWERTE.map(m => [m.k, m]));
+/* Messwerte und Wartungsplan hängen an „Mein Rad“ (rad.js): Grenzwerte und Quellen kommen aus
+   Bremse, Scheiben und Kette. wartungsplanAktualisieren() baut beides neu – render() ruft es auf. */
 const MESS_BREMSE = ['belag_vorn_mm', 'belag_hinten_mm'];
 const MESS_SCHEIBE = ['scheibe_vorn_mm', 'scheibe_hinten_mm'];
-const MESS_ALLE = MESSWERTE.map(m => m.k);
+const MESS_ALLE = ['kette_pct', ...MESS_BREMSE, ...MESS_SCHEIBE];
+const fmtG = v => String(v).replace('.', ',');
 
-/* Quelle: claude/E-MTB_Wartungsplan.md (Stand 21.10.2026), Abschnitt 4, 5 und 8 – W18 ergänzt */
-const AUFGABEN = [
-  { id: 'W01', t: 'Erstinspektion', km: 200, monate: 2, einmalig: true, wer: 'Werkstatt', quelle: 'Cube', mess: MESS_ALLE, werkstatt: true, hinweis: 'Pflicht für die Garantie · Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
-  { id: 'W02', t: 'Inspektion inkl. Bosch-System', km: 2000, monate: 12, basisAuch: ['W01'], wer: 'Werkstatt', quelle: 'Cube, Bosch', mess: MESS_ALLE, werkstatt: true, hinweis: 'Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
-  { id: 'W03', t: 'Kette reinigen und schmieren', km: 200, wer: 'Gregor', quelle: 'Cube', hinweis: 'zusätzlich nach jeder Fahrt im Nassen oder im Sand' },
-  { id: 'W04', t: 'Bremsbeläge kontrollieren', km: 400, wer: 'Gregor', quelle: 'Cube', mess: MESS_BREMSE },
-  { id: 'W05', t: 'Kettenverschleiß messen', km: 500, wer: 'Gregor (ab Kettenlehre), sonst Werkstatt', quelle: 'Grenzwert SRAM · Intervall eigener Vorschlag', mess: ['kette_pct'], hinweis: 'Tausch über die Werkstatt mit Rechnung und Messwert (HUK)' },
-  { id: 'W06', t: 'Service Gabel und Dämpfer', std: 125, monate: 12, wer: 'Werkstatt', quelle: 'Fox', werkstatt: true, hinweis: 'Motorstunden als Näherung für Fahrstunden (eigene Annahme)' },
-  { id: 'W07', t: 'Bremsbeläge prüfen (≤ 3 mm)', monate: 1, wer: 'Gregor prüft · Tausch Werkstatt (HUK)', quelle: 'SRAM', mess: MESS_BREMSE, hinweis: 'bei Nässe und Schlamm öfter' },
-  { id: 'W08', t: 'Bremsscheiben-Dicke messen', mitInspektion: true, wer: 'Werkstatt', quelle: 'SRAM', mess: MESS_SCHEIBE },
-  { id: 'W09', t: 'Bremsen entlüften', monate: 24, wer: 'Multicycle in Jahr 1–2, danach Gregor', quelle: 'SRAM', werkstatt: true },
-  { id: 'W10', t: 'Akku-Kontakte reinigen, leicht fetten', monate: 3, wer: 'Gregor', quelle: 'Bosch · Intervall eigener Vorschlag' },
-  { id: 'W11', t: 'Flow+ läuft aus', fix: { feld: 'flowplus_datum', monate: 12 }, einmalig: true, vorlaufTage: 30, wer: 'Gregor', quelle: 'Bosch', hinweis: 'danach 39,99 €/Jahr oder 4,99 €/Monat, keine automatische Verlängerung' },
-  { id: 'W12', t: 'Lenker und Vorbau tauschen', fix: { feld: 'uebergabe_datum', monate: 120 }, einmalig: true, vorlaufTage: 60, wer: 'Werkstatt', quelle: 'Cube', werkstatt: true, hinweis: 'sofort nach Sturz oder Unfall' },
-  { id: 'W13', t: 'Batterie im AXS-Pod tauschen', ohneIntervall: true, wer: 'Gregor', quelle: 'SRAM', hinweis: 'wenn die AXS-App sie als schwach meldet' },
-  { id: 'W14', t: 'Dichtmilch nachfüllen', wochen: 24, nurTubeless: true, wer: 'Gregor', quelle: 'Continental', hinweis: 'je nach Bedingungen alle 4–24 Wochen' },
-  { id: 'W15', t: 'Akku-Ladestand prüfen (Lagerung)', fix: { feld: 'eingelagert_seit', monate: 6 }, einmalig: true, nurEingelagert: true, wer: 'Gregor', quelle: 'Bosch', hinweis: 'Ziel 30–60 %, Lagerung ideal 10–20 °C' },
-  { id: 'W16', t: 'Rad im Lager bewegen', wochen: 3, nurEingelagert: true, start: 'eingelagert_seit', wer: 'Gregor', quelle: 'Cube', hinweis: 'alle 2–3 Wochen anheben, Räder und Kurbel rückwärts drehen' },
-  { id: 'W17', t: 'HUK-Verschleißschutz endet – prüfen, ggf. kündigen', fix: { feld: 'rechnung_datum', monate: 36 }, einmalig: true, vorlaufTage: 61, wer: 'Gregor', quelle: 'HUK VFS A.3.2.2, B.2', hinweis: 'Kündigung spätestens 1 Monat vor Ende des Versicherungsjahres' },
-  { id: 'W18', t: 'Dropper-Sattelstütze ausbauen, Mechanik reinigen und schmieren', monate: 12, wer: 'Werkstatt (mit der Inspektion)', quelle: 'ENDURO (allgemein) · Intervall eigener Vorschlag, CUBE-Angabe fehlt', werkstatt: true, hinweis: 'nach jeder Fahrt das Standrohr abwischen · Herstellerangabe in der Komponentenanleitung bei der Übergabe prüfen' },
-];
-const AUFGABE_MAP = new Map(AUFGABEN.map(a => [a.id, a]));
+function baueMesswerte(r) {
+  const g = r.grenzen;
+  const qBelag = radGrenzQuelle(r, 'belag_mm'), qScheibe = radGrenzQuelle(r, 'scheibe_mm'), qKette = radGrenzQuelle(r, 'kette_pct');
+  const belagHint = g.belag_mm == null
+    ? 'Grenzwert unbekannt – unter „Mehr → Mein Rad“ eintragen'
+    : `${g.belag_mit_traeger ? 'Belag + Trägerplatte' : 'nur Belagmaterial ohne Trägerplatte'} · Tausch bei ≤ ${fmtG(g.belag_mm)} mm (${qBelag})`;
+  const scheibeHint = g.scheibe_mm == null
+    ? 'Mindestdicke steht meist auf der Scheibe – unter „Mehr → Mein Rad“ eintragen'
+    : `Tausch bei ≤ ${fmtG(g.scheibe_mm)} mm${qScheibe === 'Shimano' ? ' oder wenn die Aluminiumschicht durchscheint' : ''} (${qScheibe})`;
+  const belag = l => ({ l, u: 'mm', btn: 0.1, grenze: g.belag_mm == null ? null : { op: '<=', v: g.belag_mm }, hint: belagHint });
+  const scheibe = l => ({ l, u: 'mm', btn: 0.05, grenze: g.scheibe_mm == null ? null : { op: '<=', v: g.scheibe_mm }, hint: scheibeHint });
+  return [
+    { k: 'kette_pct', l: 'Kettenlängung', u: '%', btn: 0.05, grenze: g.kette_pct == null ? null : { op: '>=', v: g.kette_pct },
+      hint: g.kette_pct == null ? 'Grenzwert unbekannt – unter „Mehr → Mein Rad“ eintragen' : `Tausch ab ${fmtG(g.kette_pct)} % (${qKette})` },
+    { k: 'belag_vorn_mm', ...belag('Bremsbelag vorne') },
+    { k: 'belag_hinten_mm', ...belag('Bremsbelag hinten') },
+    { k: 'scheibe_vorn_mm', ...scheibe('Bremsscheibe vorne') },
+    { k: 'scheibe_hinten_mm', ...scheibe('Bremsscheibe hinten') },
+  ];
+}
+
+/* Quelle: claude/E-MTB_Wartungsplan.md (Stand 21.10.2026), Abschnitt 4, 5 und 8 – W18 ergänzt.
+   Seit v1.4 abhängig von „Mein Rad“: Bremsen-, Ketten- und Reifenangaben; W13 nur bei SRAM-AXS-Schaltung. */
+function baueAufgaben(r) {
+  const g = r.grenzen, t = r.teile;
+  const bremsName = RAD_SYS_NAME[r.bremsSys] || 'Herstellerangabe der Bremse';
+  const qKette = radGrenzQuelle(r, 'kette_pct');
+  const fox = /^Fox/i.test(t.gabel || '') && /^Fox/i.test(t.daempfer || '');
+  const reifen = `${t.reifen_vorne || ''} ${t.reifen_hinten || ''}`;
+  const dicht = /schwalbe/i.test(reifen)
+    ? { quelle: 'Schwalbe (Doc Blue wirkt bis zu 7 Monate) · Intervall eigener Vorschlag', hinweis: 'je nach Bedingungen früher prüfen' }
+    : /continental/i.test(reifen)
+      ? { quelle: 'Continental', hinweis: 'je nach Bedingungen alle 4–24 Wochen' }
+      : { quelle: 'Herstellerangabe der Dichtmilch · Intervall eigener Vorschlag', hinweis: 'je nach Bedingungen früher prüfen' };
+  return [
+    { id: 'W01', t: 'Erstinspektion', km: 200, monate: 2, einmalig: true, wer: 'Werkstatt', quelle: 'Cube', mess: MESS_ALLE, werkstatt: true, hinweis: 'Pflicht für die Garantie · Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
+    { id: 'W02', t: 'Inspektion inkl. Bosch-System', km: 2000, monate: 12, basisAuch: ['W01'], wer: 'Werkstatt', quelle: 'Cube, Bosch', mess: MESS_ALLE, werkstatt: true, hinweis: 'Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
+    { id: 'W03', t: 'Kette reinigen und schmieren', km: 200, wer: 'Gregor', quelle: 'Cube', hinweis: 'zusätzlich nach jeder Fahrt im Nassen oder im Sand' },
+    { id: 'W04', t: 'Bremsbeläge kontrollieren', km: 400, wer: 'Gregor', quelle: 'Cube', mess: MESS_BREMSE },
+    { id: 'W05', t: 'Kettenverschleiß messen', km: 500, wer: 'Gregor (ab Kettenlehre), sonst Werkstatt', quelle: `${g.kette_pct == null ? 'Grenzwert fehlt' : `Grenzwert ${fmtG(g.kette_pct)} % (${qKette})`} · Intervall eigener Vorschlag`, mess: ['kette_pct'], hinweis: 'Tausch über die Werkstatt mit Rechnung und Messwert (HUK)' },
+    { id: 'W06', t: 'Service Gabel und Dämpfer', std: 125, monate: 12, wer: 'Werkstatt', quelle: fox ? 'Fox (125 h oder jährlich)' : 'Intervall wie bei Fox (125 h oder jährlich) – Herstellerangabe prüfen', werkstatt: true, hinweis: 'Motorstunden als Näherung für Fahrstunden (eigene Annahme)' },
+    { id: 'W07', t: `Bremsbeläge prüfen${g.belag_mm == null ? '' : ` (≤ ${fmtG(g.belag_mm)} mm)`}`, monate: 1, wer: 'Gregor prüft · Tausch Werkstatt (HUK)', quelle: radGrenzQuelle(r, 'belag_mm') || bremsName, mess: MESS_BREMSE, hinweis: `${g.belag_mit_traeger ? 'Belag + Trägerplatte messen' : 'nur das Belagmaterial messen'} · bei Nässe und Schlamm öfter` },
+    { id: 'W08', t: 'Bremsscheiben-Dicke messen', mitInspektion: true, wer: 'Werkstatt', quelle: radGrenzQuelle(r, 'scheibe_mm') || 'Herstellerangabe der Scheibe', mess: MESS_SCHEIBE },
+    { id: 'W09', t: 'Bremsen entlüften (Bremsflüssigkeit wechseln)', monate: 24, wer: 'Multicycle in Jahr 1–2, danach Gregor', quelle: `Intervall eigener Vorschlag${r.bremsSys === 'shimano' ? ' · Shimano-Angabe nicht gefunden' : ''}`, werkstatt: true, hinweis: r.bremsSys === 'shimano' ? 'nur original Shimano-Mineralöl verwenden (Shimano)' : 'Bremsflüssigkeit laut Herstelleranleitung' },
+    { id: 'W10', t: 'Akku-Kontakte reinigen, leicht fetten', monate: 3, wer: 'Gregor', quelle: 'Bosch · Intervall eigener Vorschlag' },
+    { id: 'W11', t: 'Flow+ läuft aus', fix: { feld: 'flowplus_datum', monate: 12 }, einmalig: true, vorlaufTage: 30, wer: 'Gregor', quelle: 'Bosch', hinweis: 'danach 39,99 €/Jahr oder 4,99 €/Monat, keine automatische Verlängerung' },
+    { id: 'W12', t: 'Lenker und Vorbau tauschen', fix: { feld: 'uebergabe_datum', monate: 120 }, einmalig: true, vorlaufTage: 60, wer: 'Werkstatt', quelle: 'Cube', werkstatt: true, hinweis: 'sofort nach Sturz oder Unfall' },
+    { id: 'W13', t: 'Batterie im AXS-Pod tauschen', ohneIntervall: true, nurAxs: true, wer: 'Gregor', quelle: 'SRAM', hinweis: 'wenn die AXS-App sie als schwach meldet' },
+    { id: 'W14', t: 'Dichtmilch nachfüllen', wochen: 24, nurTubeless: true, wer: 'Gregor', ...dicht },
+    { id: 'W15', t: 'Akku-Ladestand prüfen (Lagerung)', fix: { feld: 'eingelagert_seit', monate: 6 }, einmalig: true, nurEingelagert: true, wer: 'Gregor', quelle: 'Bosch', hinweis: 'Ziel 30–60 %, Lagerung ideal 10–20 °C' },
+    { id: 'W16', t: 'Rad im Lager bewegen', wochen: 3, nurEingelagert: true, start: 'eingelagert_seit', wer: 'Gregor', quelle: 'Cube', hinweis: 'alle 2–3 Wochen anheben, Räder und Kurbel rückwärts drehen' },
+    { id: 'W17', t: 'HUK-Verschleißschutz endet – prüfen, ggf. kündigen', fix: { feld: 'rechnung_datum', monate: 36 }, einmalig: true, vorlaufTage: 61, wer: 'Gregor', quelle: 'HUK VFS A.3.2.2, B.2', hinweis: 'Kündigung spätestens 1 Monat vor Ende des Versicherungsjahres' },
+    { id: 'W18', t: 'Dropper-Sattelstütze ausbauen, Mechanik reinigen und schmieren', monate: 12, wer: 'Werkstatt (mit der Inspektion)', quelle: 'ENDURO (allgemein) · Intervall eigener Vorschlag, Herstellerangabe fehlt', werkstatt: true, hinweis: 'nach jeder Fahrt das Standrohr abwischen · Herstellerangabe in der Komponentenanleitung bei der Übergabe prüfen' },
+  ];
+}
+
+let MESSWERTE, MESS_MAP, AUFGABEN, AUFGABE_MAP;
+function wartungsplanAktualisieren() {
+  const r = rad();
+  MESSWERTE = baueMesswerte(r);
+  MESS_MAP = new Map(MESSWERTE.map(m => [m.k, m]));
+  AUFGABEN = baueAufgaben(r);
+  AUFGABE_MAP = new Map(AUFGABEN.map(a => [a.id, a]));
+}
+wartungsplanAktualisieren(); // Vorgabe, bis app.js den Speicher geladen hat
 
 const TERMIN_FELDER = [
   { k: 'uebergabe_datum', l: 'Übergabe des Rads', hint: 'Start für Erstinspektion und alle Zeit-Intervalle' },
@@ -124,6 +163,7 @@ function faelligkeit(a, ctx) {
   const t = ctx.termine;
   const res = { a, status: 'ok', text: '', zuletzt: null, rest: Infinity };
   if (a.nurTubeless && !ctx.tubeless) return { ...res, status: 'inaktiv', text: 'nur bei tubeless (laut aktivem Setup)' };
+  if (a.nurAxs && !ctx.axs) return { ...res, status: 'inaktiv', text: 'nur bei SRAM-AXS-Schaltung (laut „Mein Rad“)' };
   if (a.nurEingelagert && !t.eingelagert_seit) return { ...res, status: 'inaktiv', text: 'nur während der Einlagerung' };
   const seit = a.nurEingelagert ? t.eingelagert_seit : null;
   const letzter = letzterEintrag([a.id, ...(a.basisAuch || [])], seit);
@@ -179,7 +219,7 @@ function faelligkeit(a, ctx) {
 function wartungCtx() {
   const s = aktuellerStand();
   const akt = aktivesSetup();
-  return { km: s.km, h: s.h, termine: profil(), tubeless: !!(akt && akt.data.reifen && akt.data.reifen.system === 'Tubeless') };
+  return { km: s.km, h: s.h, termine: profil(), tubeless: !!(akt && akt.data.reifen && akt.data.reifen.system === 'Tubeless'), axs: rad().axs };
 }
 function aufgabenStatus() {
   const ctx = wartungCtx();
@@ -265,19 +305,22 @@ function viewWartung() {
     </div>
     <div id="stand-form" class="form" hidden>
       <div class="frow"><div class="flabel"><label>Kilometerstand</label></div>${stepper('km', s.gemeldetKm ?? s.km, { u: 'km', btn: 10, min: 0 }, '')}</div>
-      <div class="frow"><div class="flabel"><label>Motorstunden</label></div>${stepper('motorstunden', s.h, { u: 'h', btn: 1, min: 0 }, '')}<span class="hint">aus Kiox oder Flow App · später automatisch aus Home Assistant</span></div>
+      <div class="frow"><div class="flabel"><label>Motorstunden</label></div>${stepper('motorstunden', s.h, { u: 'h', btn: 1, min: 0 }, '')}<span class="hint">aus Kiox oder Flow App · oder per SelfBike-Import · später automatisch aus Home Assistant</span></div>
       <div class="actions sm"><button class="btn sm primary" data-wact="stand-speichern">Stand speichern</button></div>
     </div>
     <div class="actions sm">
       <button class="btn sm" data-wact="stand-form">Stand eintragen</button>
+      <label class="btn sm">Aus SelfBike importieren<input type="file" id="sb-datei" accept=".json,application/json" hidden></label>
       <button class="btn sm primary" data-wact="neu">+ Eintrag</button>
       <button class="btn sm" data-wact="bericht">Bericht / Drucken</button>
     </div>
     ${p.uebergabe_datum ? '' : '<p class="warnbox small">Übergabedatum fehlt – ohne Startdatum lassen sich die Zeit-Intervalle nicht berechnen. <button class="btn sm" data-view-go="mehr">Unter „Mehr → Termine“ eintragen</button></p>'}
   </section>
+  ${sbVorschauKarte()}
   ${dringend.length ? `<h3 class="sectitle">Jetzt dran</h3><div class="tasks">${dringend.map(taskKarte).join('')}</div>` : '<p class="okbox">Nichts fällig – alles im grünen Bereich.</p>'}
   ${ok.length ? `<h3 class="sectitle">Demnächst</h3><div class="tasks">${ok.map(taskKarte).join('')}</div>` : ''}
   ${rest.length ? `<details class="card fsec"><summary><span><strong>Ohne Intervall, erledigt, inaktiv</strong><span class="sub">${rest.length} Aufgaben</span></span></summary><div class="tasks pad">${rest.map(taskKarte).join('')}</div></details>` : ''}
+  ${sbDiagnoseKarte()}
   <h3 class="sectitle">Protokoll</h3>
   ${log.length ? `<div class="timeline">${log.map(protokollEintrag).join('')}</div>` : '<p class="muted small">Noch keine Einträge. Werkstatt-Arbeiten mit Rechnung und Serviceheft-Foto hier ablegen, Eigenarbeit ebenfalls.</p>'}`;
 }
@@ -323,7 +366,7 @@ function viewBericht() {
       </section>
     </div>
     <section class="print-sheet">
-      <h1>Wartungsprotokoll – Cube Stereo Hybrid ONE44 HPC TM 800</h1>
+      <h1>Wartungsprotokoll – ${esc(rad().modell)}</h1>
       <p class="small">Stand ${esc(fmtD(new Date()))}${f.von || f.bis ? ` · Zeitraum ${esc(f.von ? fmtTag(f.von) : 'Anfang')} bis ${esc(f.bis ? fmtTag(f.bis) : 'heute')}` : ''}${f.nurHuk ? ' · nur HUK-relevant' : ''}${f.nurWerkstatt ? ' · nur Werkstatt' : ''} · ${liste.length} Einträge</p>
       ${liste.length ? `<table class="ptable">
         <thead><tr><th>Datum</th><th>Arbeit</th><th>Ausgeführt von</th><th>km</th><th>Messwerte</th><th>Kosten</th><th>Belege</th></tr></thead>
@@ -586,6 +629,256 @@ async function wartungAbbrechen(ziel) {
   return true;
 }
 
+/* ---------- SelfBike-Import ----------
+   Quelle: SelfBike (bike.selfcoder.de) → „Backup jetzt speichern“ → Datei ebike-backup-JJJJ-MM-TT_hh-mm-ss.json.
+   Format laut SelfBike-Quellcode lib/backup.js (Stand v1.9.77, 21.11.2026):
+   { format: 'ebike-backup/1', createdAt, bikeId, plannedChange, modes, rows: [{ address, key, label, status, value, text, raw }] }
+   Zahlen stehen in row.value bereits umgerechnet (Faktor angewendet), Kilometerstand in Metern.
+   Die Datei wird nur im Browser gelesen. Übernommen werden ausschließlich die Felder aus SB_FELDER (Allowlist):
+   Seriennummern, Bike-IDs, Akku-Schlüsselnummer, Herstellernummer und Rohdaten kommen nie ins Sheet.
+   Von der Bike-ID bleibt nur eine Prüfsumme, damit „anderes Rad“ auffällt. */
+const SB_FORMAT = 'ebike-backup/1';
+const SB_MAX_BYTES = 3 * 1024 * 1024;
+const SB_FELDER = [
+  // Zahlen – f: Umrechnung, n: Nachkommastellen, min/max: Plausibilität (außerhalb → nicht übernommen)
+  { k: 'odometer', z: 'km', l: 'Kilometerstand', u: 'km', f: v => v / 1000, n: 1, max: 200000 },
+  { k: 'motorHours', z: 'motorstunden', l: 'Motorstunden', u: 'h', n: 1, max: 20000 },
+  { k: 'powerOnHours', z: 'betriebsstunden', l: 'Betriebszeit', u: 'h', n: 1, max: 50000 },
+  { k: 'batterySoh', z: 'akku_soh_pct', l: 'Akku – Gesundheit', u: '%', n: 0, max: 100 },
+  { k: 'batteryCycles', z: 'akku_ladezyklen', l: 'Akku – volle Ladezyklen', u: '', n: 1, max: 10000 },
+  { k: 'batteryEnergy', z: 'akku_energie_kwh', l: 'Akku – abgegebene Energie', u: 'kWh', f: v => v / 1000, n: 1, max: 100000 },
+  { k: 'batteryDeliveredAh', z: 'akku_ladung_ah', l: 'Akku – abgegebene Ladung', u: 'Ah', n: 0, max: 1e7 },
+  { k: 'batteryDeepDischarge', z: 'akku_tiefentladungen', l: 'Akku – Tiefentladungen', u: '', n: 0, max: 1e6 },
+  { k: 'batteryTempMax', z: 'akku_temp_max_c', l: 'Akku – höchste Temperatur', u: '°C', n: 1, min: -60, max: 150 },
+  { k: 'batteryTempMin', z: 'akku_temp_min_c', l: 'Akku – niedrigste Temperatur', u: '°C', n: 1, min: -60, max: 150 },
+  { k: 'batterySoc', z: 'akku_ladezustand_pct', l: 'Akku – Ladezustand beim Auslesen', u: '%', n: 0, max: 100 },
+  { k: 'battery2Soh', z: 'akku2_soh_pct', l: 'Zusatzakku – Gesundheit', u: '%', n: 0, max: 100 },
+  { k: 'battery2Cycles', z: 'akku2_ladezyklen', l: 'Zusatzakku – volle Ladezyklen', u: '', n: 1, max: 10000 },
+  { k: 'maxAssistSpeed', z: 'unterstuetzung_bis_kmh', l: 'Unterstützung bis', u: 'km/h', n: 1, max: 100 },
+  // Texte – so, wie SelfBike sie anzeigt
+  { k: 'oemBrand', z: 'rad_marke', l: 'Rad – Marke', t: true },
+  { k: 'oemModel', z: 'rad_modell', l: 'Rad – Modell', t: true },
+  { k: 'motorName', z: 'motor', l: 'Motor', t: true },
+  { k: 'motorFirmware', z: 'sw_motor', l: 'Software Motor', t: true },
+  { k: 'batteryProduct', z: 'akku_modell', l: 'Akku – Modell', t: true },
+  { k: 'batterySoftware', z: 'sw_akku', l: 'Software Akku', t: true },
+  { k: 'controllerProduct', z: 'bedieneinheit', l: 'Bedieneinheit', t: true },
+  { k: 'controllerSoftware', z: 'sw_bedieneinheit', l: 'Software Bedieneinheit', t: true },
+  { k: 'headProduct', z: 'display', l: 'Display', t: true },
+  { k: 'headSoftware', z: 'sw_display', l: 'Software Display', t: true },
+  { k: 'absSoftware', z: 'sw_abs', l: 'Software ABS', t: true },
+  { k: 'connectSoftware', z: 'sw_connect', l: 'Software ConnectModule', t: true },
+  { k: 'serviceDue', z: 'service_faellig', l: 'Nächster Service (vom Händler gesetzt)', t: true },
+  { k: 'tuning', z: 'tuning', l: 'Tuning-Erkennung', t: true },
+  { k: 'speedManip', z: 'tempo_manipulation', l: 'Geschwindigkeits-Manipulation', t: true },
+  { k: 'activeModes', z: 'fahrmodi', l: 'Fahrmodi aktiv', t: true },
+  { k: 'lightMode', z: 'licht_modus', l: 'Licht – Modus', t: true },
+  { k: 'lightPower', z: 'licht_leistung', l: 'Licht – Leistung', t: true },
+];
+const SB_MAP = new Map(SB_FELDER.map(f => [f.z, f]));
+const SB_BIKE_ID = ['motorBikeId', 'controllerBikeId']; // nur für die Prüfsumme, nie gespeichert
+const SB_STAND = ['km', 'motorstunden', 'rad_marke', 'rad_modell'];
+const SB_SOFTWARE = ['sw_motor', 'sw_akku', 'sw_bedieneinheit', 'sw_display', 'sw_abs', 'sw_connect'];
+
+const diagnosen = () => Object.values(store.records)
+  .filter(r => r.typ === 'diagnose' && !r.geloescht)
+  .sort((a, b) => String(b.data.zeit || '').localeCompare(String(a.data.zeit || '')));
+const sbText = s => String(s ?? '')
+  .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯﻿]/g, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, 120);
+const sbWert = (f, v) => f.t ? String(v) : `${fmtNum(v)}${f.u ? ' ' + f.u : ''}`;
+
+async function sbPruefsumme(id) {
+  if (!id || !(window.crypto && crypto.subtle)) return null;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('cgs-bike:' + String(id).trim().toLowerCase()));
+  return Array.from(new Uint8Array(buf)).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// Gleiche Datei → gleiche ID → doppelter Import fällt auf
+function sbId(zeit, pruefsumme) {
+  return `dg_${zeit.replace(/\D/g, '').slice(0, 14)}_${(pruefsumme || 'ohneid').slice(0, 6)}`;
+}
+
+/** Liest eine SelfBike-Backup-Datei (Text) und liefert nur die erlaubten Werte. Wirft bei falschem Format. */
+async function sbAuswerten(text) {
+  let j;
+  try { j = JSON.parse(text); } catch { throw new Error('Die Datei ist kein gültiges JSON.'); }
+  if (!j || typeof j !== 'object') throw new Error('Die Datei ist leer oder kaputt.');
+  if (j.app === 'carbon-gurke-setup') throw new Error('Das ist eine Sicherung dieser App – die gehört unter „Mehr → Importieren“.');
+  if (j.format !== SB_FORMAT) {
+    if (typeof j.format === 'string' && j.format.startsWith('ebike-backup/')) {
+      throw new Error(`Die Datei hat das SelfBike-Format „${j.format}“, der Import kennt nur „${SB_FORMAT}“. SelfBike hat das Format geändert – der Import muss angepasst werden.`);
+    }
+    throw new Error('Das ist kein SelfBike-Backup. In SelfBike „Backup jetzt speichern“ nutzen – die Datei heißt ebike-backup-….json.');
+  }
+  if (!Array.isArray(j.rows)) throw new Error('Die Datei enthält keine Werte.');
+  const zeit = new Date(j.createdAt);
+  if (!j.createdAt || Number.isNaN(zeit.getTime())) throw new Error('Der Zeitpunkt des Backups fehlt oder ist ungültig.');
+
+  const rows = new Map();
+  for (const r of j.rows) if (r && typeof r.key === 'string' && r.status === 'ok' && !rows.has(r.key)) rows.set(r.key, r);
+  const werte = {}, felder = [], hinweise = [];
+  for (const f of SB_FELDER) {
+    const r = rows.get(f.k);
+    if (!r) continue;
+    if (f.t) {
+      const s = sbText(typeof r.text === 'string' && r.text ? r.text : (typeof r.value === 'string' ? r.value : ''));
+      if (!s) continue;
+      werte[f.z] = s;
+    } else {
+      if (typeof r.value !== 'number' || !Number.isFinite(r.value)) continue;
+      const roh = f.f ? f.f(r.value) : r.value;
+      const v = Math.round(roh * 10 ** f.n) / 10 ** f.n;
+      if (v < (f.min ?? 0) || v > f.max) { hinweise.push(`${f.l}: ${fmtNum(v)} ${f.u} ist unplausibel und wird nicht übernommen.`); continue; }
+      werte[f.z] = v;
+    }
+    felder.push(f);
+  }
+  let bikeId = null;
+  for (const k of SB_BIKE_ID) { const r = rows.get(k); if (r && typeof r.value === 'string' && r.value) { bikeId = r.value; break; } }
+  if (!bikeId && typeof j.bikeId === 'string' && j.bikeId) bikeId = j.bikeId;
+  return {
+    zeit: zeit.toISOString(), werte, felder, hinweise,
+    pruefsumme: await sbPruefsumme(bikeId),
+    nichtGelesen: j.rows.filter(r => !r || r.status !== 'ok').length,
+  };
+}
+
+/** Was beim Übernehmen passiert: Duplikat?, Stand aktualisieren?, Warnungen */
+function sbPlan(p) {
+  const id = sbId(p.zeit, p.pruefsumme);
+  const vorhanden = store.records[id];
+  const s = aktuellerStand();
+  const standDaten = store.records.stand && store.records.stand.data;
+  const standZeit = standDaten && standDaten.zeit ? standDaten.zeit : null;
+  const standUpdate = p.werte.km != null && (!standZeit || p.zeit >= standZeit);
+  const warn = [...p.hinweise];
+  if (p.werte.km == null) warn.push('In der Datei steht kein Kilometerstand – der Stand bleibt, wie er ist.');
+  else if (s.km !== null && p.werte.km + 0.5 < s.km) warn.push(`Der Kilometerstand ${fmtNum(p.werte.km)} km ist kleiner als der bisher bekannte (${fmtNum(s.km)} km). Ältere Datei oder anderes Rad?`);
+  if (p.werte.km != null && !standUpdate) warn.push(`Der Stand vom ${fmtDate(standZeit)} ist neuer als die Datei und bleibt. Die Werte kommen nur in den Diagnose-Verlauf.`);
+  const letzte = diagnosen().find(d => d.data.rad_pruefsumme);
+  if (letzte && p.pruefsumme && letzte.data.rad_pruefsumme !== p.pruefsumme) warn.push('Die Datei stammt von einem anderen Rad als die letzte Auslesung (Bike-ID weicht ab).');
+  if (!p.pruefsumme) warn.push('In der Datei steht keine Bike-ID – ob es dasselbe Rad ist, lässt sich nicht prüfen.');
+  if (new Date(p.zeit).getTime() > Date.now() + 86400000) warn.push('Das Backup-Datum liegt in der Zukunft – stimmt die Uhr am Handy?');
+  return { id, doppelt: !!(vorhanden && !vorhanden.geloescht), standUpdate, warn, alt: { km: s.km, h: s.h } };
+}
+
+async function sbDateiLesen(file) {
+  ui.simport = { datei: file.name || 'Datei', laden: true };
+  render();
+  try {
+    if (file.size > SB_MAX_BYTES) throw new Error('Die Datei ist größer als 3 MB – das ist kein SelfBike-Backup.');
+    const p = await sbAuswerten(await file.text());
+    ui.simport = { datei: sbText(file.name).slice(0, 80), p, plan: sbPlan(p) };
+  } catch (e) {
+    ui.simport = { datei: file.name || 'Datei', fehler: e.message };
+  }
+  if (ui.view === 'wartung') { render(); const k = $('#sb-vorschau'); if (k) k.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+}
+
+function sbUebernehmen() {
+  const imp = ui.simport;
+  if (!imp || !imp.p) return;
+  const { p } = imp;
+  const plan = sbPlan(p); // neu prüfen – ein Sync kann inzwischen etwas geändert haben
+  if (plan.doppelt) { toast('Diese Datei ist schon importiert.', 'err'); return; }
+  const jetzt = nowIso();
+  const rec = store.records[plan.id] || { id: plan.id, typ: 'diagnose', created: jetzt, data: {} };
+  rec.data = { ...p.werte, zeit: p.zeit, quelle: 'SelfBike', format: SB_FORMAT, rad_pruefsumme: p.pruefsumme, datei: imp.datei, importiert: jetzt };
+  rec.geloescht = false;
+  putRecord(rec);
+  if (plan.standUpdate) {
+    const st = store.records.stand || { id: 'stand', typ: 'stand', created: jetzt, data: {} };
+    const alt = st.data || {};
+    st.data = { km: p.werte.km, motorstunden: p.werte.motorstunden ?? alt.motorstunden ?? null, zeit: p.zeit, quelle: 'SelfBike' };
+    putRecord(st);
+  }
+  ui.simport = null;
+  render();
+  toast(plan.standUpdate ? 'Importiert · Stand aktualisiert' : 'Importiert · nur Diagnose-Verlauf');
+}
+
+function sbVorschauKarte() {
+  const imp = ui.simport;
+  if (!imp) return '';
+  const kopf = sub => `<header class="card-h"><h3>SelfBike-Import</h3><span class="sub">${sub}</span></header>`;
+  if (imp.laden) return `<section class="card sbimport" id="sb-vorschau">${kopf(esc(imp.datei))}<p class="small"><span class="spin"></span> Datei wird gelesen …</p></section>`;
+  if (imp.fehler) {
+    return `<section class="card sbimport" id="sb-vorschau">${kopf(esc(imp.datei))}<p class="errbox small">${esc(imp.fehler)}</p>
+      <div class="actions sm"><button class="btn sm" data-wact="sb-abbrechen">Schließen</button></div></section>`;
+  }
+  const { p, plan } = imp;
+  const w = p.werte;
+  const rad = [w.rad_marke, w.rad_modell].filter(Boolean).join(' ');
+  const stand = [];
+  if (w.km != null) stand.push(['Kilometerstand', plan.alt.km !== null ? `${fmtNum(plan.alt.km)} km` : '–', `${fmtNum(w.km)} km`]);
+  if (w.motorstunden != null) stand.push(['Motorstunden', plan.alt.h !== null ? `${fmtNum(plan.alt.h)} h` : '–', `${fmtNum(w.motorstunden)} h`]);
+  const diag = p.felder.filter(f => !SB_STAND.includes(f.z));
+  return `<section class="card sbimport" id="sb-vorschau">
+    ${kopf(`Backup vom ${esc(fmtDate(p.zeit))}${rad ? ` · ${esc(rad)}` : ''}`)}
+    ${plan.doppelt ? '<p class="errbox small">Diese Datei ist schon importiert.</p>' : ''}
+    ${plan.warn.map(t => `<p class="warnbox small">${esc(t)}</p>`).join('')}
+    ${stand.length ? `<h4 class="subhead">Stand${plan.standUpdate ? '' : ' – bleibt unverändert'}</h4>
+      <ul class="diff">${stand.map(([l, a, n]) => `<li><span>${esc(l)}</span><span>${plan.standUpdate ? `${esc(a)} → <b>${esc(n)}</b>` : esc(n)}</span></li>`).join('')}</ul>` : ''}
+    <h4 class="subhead">Diagnose-Verlauf · ${diag.length} Werte</h4>
+    ${diag.length ? `<ul class="diff">${diag.map(f => `<li><span>${esc(f.l)}</span><span>${esc(sbWert(f, w[f.z]))}</span></li>`).join('')}</ul>` : '<p class="small muted">Keine weiteren Werte in der Datei.</p>'}
+    <p class="small muted">Nicht übernommen: Seriennummern, Bike-ID (nur eine Prüfsumme), Akku-Schlüsselnummer, Rahmennummer, Rohdaten.${p.nichtGelesen ? ` SelfBike konnte ${p.nichtGelesen} ${p.nichtGelesen === 1 ? 'Wert' : 'Werte'} nicht lesen – normal, nicht jedes Rad hat alle Bauteile.` : ''}</p>
+    <div class="actions sm">
+      ${plan.doppelt ? '' : `<button class="btn sm primary" data-wact="sb-uebernehmen">${plan.warn.length ? 'Trotzdem übernehmen' : 'Übernehmen'}</button>`}
+      <button class="btn sm ghost" data-wact="sb-abbrechen">${plan.doppelt ? 'Schließen' : 'Abbrechen'}</button>
+    </div>
+  </section>`;
+}
+
+function sbVerlaufEintrag(r, vor) {
+  const d = r.data, v = vor ? vor.data : null;
+  const mitDelta = (z, prefix) => {
+    if (d[z] == null) return null;
+    const t = `${prefix}${sbWert(SB_MAP.get(z), d[z])}`;
+    if (!v || v[z] == null) return t;
+    const dd = Math.round((d[z] - v[z]) * 10) / 10;
+    return dd ? `${t} (${dd > 0 ? '+' : '−'}${fmtNum(Math.abs(dd))})` : t;
+  };
+  const teile = [mitDelta('km', ''), mitDelta('akku_soh_pct', 'Akku '), mitDelta('akku_ladezyklen', 'Zyklen ')].filter(Boolean);
+  const updates = v ? SB_SOFTWARE.filter(z => d[z] && v[z] && d[z] !== v[z]).map(z => `${SB_MAP.get(z).l}: ${v[z]} → ${d[z]}`) : [];
+  return `<article class="tl-item wlog">
+    <div class="tl-dot"></div>
+    <div class="tl-body">
+      <div class="tl-h"><span class="tl-date">${esc(fmtDate(d.zeit))}</span><span class="badge">SelfBike</span>${updates.length ? '<span class="badge ok">Software-Update</span>' : ''}</div>
+      ${teile.length ? `<div class="small">${esc(teile.join(' · '))}</div>` : ''}
+      ${updates.length ? `<div class="small muted">${esc(updates.join(' · '))}</div>` : ''}
+      <div class="actions sm"><button class="btn sm ghost danger" data-wact="sb-loeschen" data-id="${esc(r.id)}">Löschen</button></div>
+    </div>
+  </article>`;
+}
+
+function sbDiagnoseKarte() {
+  const liste = diagnosen();
+  if (!liste.length) return '';
+  const d = liste[0].data;
+  const zahl = z => d[z] != null ? esc(sbWert(SB_MAP.get(z), d[z])) : '–';
+  const tile = (l, z) => `<div class="tile"><div class="tile-l">${esc(l)}</div><div class="tile-v">${zahl(z)}</div></div>`;
+  const infos = [...SB_SOFTWARE, 'service_faellig', 'tuning', 'tempo_manipulation'].filter(z => d[z] != null);
+  return `<h3 class="sectitle">Diagnose (SelfBike)</h3>
+  <section class="card">
+    <header class="card-h"><h3>Letzte Auslesung</h3><span class="sub">${esc(fmtDate(d.zeit))}${d.km != null ? ` · ${esc(fmtNum(d.km))} km` : ''}</span></header>
+    <div class="tiles">${tile('Akku-Gesundheit', 'akku_soh_pct')}${tile('Ladezyklen', 'akku_ladezyklen')}${tile('Energie gesamt', 'akku_energie_kwh')}${tile('Betriebszeit', 'betriebsstunden')}</div>
+    ${infos.length ? `<ul class="diff">${infos.map(z => `<li><span>${esc(SB_MAP.get(z).l)}</span><span>${esc(d[z])}</span></li>`).join('')}</ul>` : ''}
+    <details class="sbverlauf"><summary>Alle Auslesungen (${liste.length})</summary>
+      <div class="timeline">${liste.map((r, i) => sbVerlaufEintrag(r, liste[i + 1])).join('')}</div>
+    </details>
+  </section>`;
+}
+
+/* Lesbare Form fürs Sheet (Blatt „Diagnose“) */
+function lesbarDiagnose(rec) {
+  const d = rec.data || {};
+  const out = { Auslesung: d.zeit ? fmtDate(d.zeit) : '', Quelle: d.quelle || '' };
+  for (const f of SB_FELDER) out[f.u ? `${f.l} (${f.u})` : f.l] = d[f.z] ?? '';
+  out['Rad-Prüfsumme'] = d.rad_pruefsumme || '';
+  out.Datei = d.datei || '';
+  return out;
+}
+
 /* ---------- Events ---------- */
 document.addEventListener('click', async ev => {
   const btn = ev.target.closest('[data-wact]');
@@ -603,6 +896,16 @@ document.addEventListener('click', async ev => {
       putRecord(rec);
       render();
       toast('Stand gespeichert');
+      break;
+    }
+    case 'sb-uebernehmen': sbUebernehmen(); break;
+    case 'sb-abbrechen': ui.simport = null; render(); break;
+    case 'sb-loeschen': {
+      const rec = store.records[btn.dataset.id];
+      if (!rec || !confirm(`Auslesung vom ${fmtDate(rec.data.zeit)} löschen? Der Stand bleibt, wie er ist.`)) return;
+      rec.geloescht = true;
+      putRecord(rec);
+      render();
       break;
     }
     case 'neu': openWartungEditor({}); break;
@@ -642,6 +945,12 @@ document.addEventListener('input', ev => {
 
 document.addEventListener('change', async ev => {
   const el = ev.target;
+  if (el.id === 'sb-datei' && el.files && el.files[0]) {
+    const file = el.files[0];
+    el.value = '';
+    await sbDateiLesen(file);
+    return;
+  }
   if (el.id === 'b-von' || el.id === 'b-bis' || el.id === 'b-huk' || el.id === 'b-werkstatt') {
     ui.bericht = { von: $('#b-von').value, bis: $('#b-bis').value, nurHuk: $('#b-huk').checked, nurWerkstatt: $('#b-werkstatt').checked };
     render();
