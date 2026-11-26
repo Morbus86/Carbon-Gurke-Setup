@@ -110,7 +110,8 @@ function radTeileVon(modellId) {
   for (const t of RAD_TEILE) { const o = t.opt.find(x => (x.m || []).includes(modellId)); if (o) out[t.k] = o.v; }
   return out;
 }
-const RAD_STANDARD = { modell: RAD_MODELLE[0].l, teile: radTeileVon('race') };
+/* Vorgabe für dieses Rad: Race 800 ab Werk, Display Kiox 400C (vor der Abholung ins Oberrohr eingebaut, ersetzt den System Controller) */
+const RAD_STANDARD = { modell: RAD_MODELLE[0].l, teile: { ...radTeileVon('race'), display: 'Bosch Kiox 400C' } };
 
 /* Grenzwerte aus bekannten Bauteilen. Belege:
    Shimano-Scheibenbremse: Belag ≤ 0,5 mm (nur Belagmaterial), Scheibe ≤ 1,5 mm (Shimano-Anleitungen)

@@ -1,6 +1,6 @@
 # eMTB-Logbuch
 
-Logbuch für Setup, Wartung und Diagnose eines E-Mountainbikes: Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi, mit KI-Tipps von Claude. Vorgabe ist das Cube Stereo Hybrid ONE44 HPC Race 800 (2026); unter **Mehr → Mein Rad** lässt sich jedes Bauteil ändern.
+Logbuch für Setup, Wartung und Diagnose eines E-Mountainbikes: Fahrwerk, Reifen, Cockpit und Bosch-Fahrmodi, mit KI-Tipps von Claude. Vorgabe ist das Cube Stereo Hybrid ONE44 HPC Race 800 (2026) mit nachgerüstetem Kiox 400C; unter **Mehr → Mein Rad** lässt sich jedes Bauteil ändern.
 
 Repo, Apps-Script-Projekt, Sheet und Drive-Ordner heißen aus Kompatibilitätsgründen weiter „Carbon-Gurke“.
 
@@ -17,7 +17,7 @@ Repo, Apps-Script-Projekt, Sheet und Drive-Ordner heißen aus Kompatibilitätsgr
 - **Felder:**
   - Gabel: Druck, Sag, Rebound, Hebel, Druckstufe, Token
   - Dämpfer: Druck, Sag, Rebound, Open/Firm, Spacer
-  - Reifen: Druck vorne und hinten, Schlauch oder tubeless
+  - Reifen: Druck vorne und hinten, System „Schlauch“, „Schlauch + Dichtmilch“ oder „Tubeless“
   - Cockpit
   - Bosch (Performance Line CX, ohne Race – der ist der CX-R vorbehalten): je Fahrmodus Unterstützung und Dynamik (Regler −5 … +5), Drehmoment (bis 120 Nm), Leistung, Abschaltgeschwindigkeit, Extended Boost (0 … 10), Traktionskontrolle (aus/niedrig/mittel/hoch), Drivetrain Tensioner (an/aus), bei Eco+ die Aktivierungsschwelle, dazu bis zu **4 Kiox-Favoriten** in Reihenfolge
   - Kontext: Gewicht, Strecke, Bedingungen
@@ -28,6 +28,7 @@ Repo, Apps-Script-Projekt, Sheet und Drive-Ordner heißen aus Kompatibilitätsgr
 - **Home Assistant:** Ein REST-Sensor holt das aktive Setup mit allen Werten.
 - **Wartung** (Tab „Wartung“):
   - Aufgaben **W01–W18** aus dem Wartungsplan (W13 entfällt beim Race 800) mit Fälligkeit nach km, Motorstunden oder Zeit. Es gilt, was zuerst eintritt.
+  - **W14 Dichtmilch nachfüllen** (seit 1.4.1): aktiv bei Reifen-System „Schlauch + Dichtmilch“ (alle 2.000 km oder 3 Monate) oder „Tubeless“ (alle 24 Wochen). Die Füllmenge je Reifen aus **Mehr → Profil** steht in der Aufgabe. Die Erstbefüllung als „Erledigt“ eintragen, ab da läuft das Intervall.
   - Einträge mit Datum, km, Motorstunden, Werkstatt, Kosten, „Serviceheft gestempelt“, „HUK-relevant“ und „Verschleißgrenze erreicht“.
   - Messwerte: Kettenlängung, Beläge, Scheiben. Die App warnt bei Grenzwerten: Kette ab 0,5 %, Belag (ohne Trägerplatte) ≤ 0,5 mm, Scheibe ≤ 1,5 mm.
   - **Belege** (Rechnung, Bosch-Diagnoseprotokoll, Fotos) landen im Google-Drive-Ordner „Carbon-Gurke Belege“. Fotos werden vor dem Hochladen verkleinert.

@@ -16,6 +16,8 @@ const BELEG_MAX_BYTES = 10 * 1024 * 1024;
 
 /* Messwerte und Wartungsplan hängen an „Mein Rad“ (rad.js): Grenzwerte und Quellen kommen aus
    Bremse, Scheiben und Kette. wartungsplanAktualisieren() baut beides neu – render() ruft es auf. */
+/* Dichtmilch (W14): aktiv bei „Tubeless“ oder „Schlauch + Dichtmilch“ im aktiven Setup, Füllmenge aus dem Profil */
+const REIFEN_SCHLAUCH_DICHT = 'Schlauch + Dichtmilch';
 const MESS_BREMSE = ['belag_vorn_mm', 'belag_hinten_mm'];
 const MESS_SCHEIBE = ['scheibe_vorn_mm', 'scheibe_hinten_mm'];
 const MESS_ALLE = ['kette_pct', ...MESS_BREMSE, ...MESS_SCHEIBE];
@@ -50,11 +52,20 @@ function baueAufgaben(r) {
   const qKette = radGrenzQuelle(r, 'kette_pct');
   const fox = /^Fox/i.test(t.gabel || '') && /^Fox/i.test(t.daempfer || '');
   const reifen = `${t.reifen_vorne || ''} ${t.reifen_hinten || ''}`;
-  const dicht = /schwalbe/i.test(reifen)
-    ? { quelle: 'Schwalbe (Doc Blue wirkt bis zu 7 Monate) · Intervall eigener Vorschlag', hinweis: 'je nach Bedingungen früher prüfen' }
-    : /continental/i.test(reifen)
-      ? { quelle: 'Continental', hinweis: 'je nach Bedingungen alle 4–24 Wochen' }
-      : { quelle: 'Herstellerangabe der Dichtmilch · Intervall eigener Vorschlag', hinweis: 'je nach Bedingungen früher prüfen' };
+  // aktivesSetup() und profil() kommen aus app.js – beim ersten Laden von wartung.js gibt es sie noch nicht
+  const akt = typeof aktivesSetup === 'function' ? aktivesSetup() : null;
+  const imSchlauch = !!(akt && akt.data.reifen && akt.data.reifen.system === REIFEN_SCHLAUCH_DICHT);
+  const ml = typeof profil === 'function' ? parseNum(profil().dichtmilch_ml) : null;
+  const menge = ml ? `${fmtG(ml)} ml je Reifen` : 'Füllmenge je Reifen unter „Mehr → Profil“ eintragen';
+  const dicht = imSchlauch
+    ? { monate: 3, km: 2000,
+        quelle: `${/schwalbe/i.test(reifen) ? 'Schwalbe: Doc Blue wirkt ca. 2.000 km oder 2–7 Monate' : 'Herstellerangabe der Dichtmilch'} · 3 Monate eigener Vorschlag`,
+        hinweis: `${menge} · Ventil auf 12 Uhr, Ventileinsatz raus, einfüllen, Einsatz rein, aufpumpen, Rad drehen · Erstbefüllung als „Erledigt“ eintragen – ab da läuft das Intervall` }
+    : { wochen: 24, ...(/schwalbe/i.test(reifen)
+      ? { quelle: 'Schwalbe (Doc Blue wirkt bis zu 7 Monate) · Intervall eigener Vorschlag', hinweis: `${ml ? `${menge} · ` : ''}je nach Bedingungen früher prüfen` }
+      : /continental/i.test(reifen)
+        ? { quelle: 'Continental', hinweis: `${ml ? `${menge} · ` : ''}je nach Bedingungen alle 4–24 Wochen` }
+        : { quelle: 'Herstellerangabe der Dichtmilch · Intervall eigener Vorschlag', hinweis: `${ml ? `${menge} · ` : ''}je nach Bedingungen früher prüfen` }) };
   return [
     { id: 'W01', t: 'Erstinspektion', km: 200, monate: 2, einmalig: true, wer: 'Werkstatt', quelle: 'Cube', mess: MESS_ALLE, werkstatt: true, hinweis: 'Pflicht für die Garantie · Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
     { id: 'W02', t: 'Inspektion inkl. Bosch-System', km: 2000, monate: 12, basisAuch: ['W01'], wer: 'Werkstatt', quelle: 'Cube, Bosch', mess: MESS_ALLE, werkstatt: true, hinweis: 'Serviceheft stempeln · Bosch-Diagnoseprotokoll anfordern' },
@@ -69,7 +80,7 @@ function baueAufgaben(r) {
     { id: 'W11', t: 'Flow+ läuft aus', fix: { feld: 'flowplus_datum', monate: 12 }, einmalig: true, vorlaufTage: 30, wer: 'Gregor', quelle: 'Bosch', hinweis: 'danach 39,99 €/Jahr oder 4,99 €/Monat, keine automatische Verlängerung' },
     { id: 'W12', t: 'Lenker und Vorbau tauschen', fix: { feld: 'uebergabe_datum', monate: 120 }, einmalig: true, vorlaufTage: 60, wer: 'Werkstatt', quelle: 'Cube', werkstatt: true, hinweis: 'sofort nach Sturz oder Unfall' },
     { id: 'W13', t: 'Batterie im AXS-Pod tauschen', ohneIntervall: true, nurAxs: true, wer: 'Gregor', quelle: 'SRAM', hinweis: 'wenn die AXS-App sie als schwach meldet' },
-    { id: 'W14', t: 'Dichtmilch nachfüllen', wochen: 24, nurTubeless: true, wer: 'Gregor', ...dicht },
+    { id: 'W14', t: `Dichtmilch nachfüllen${ml ? ` (${fmtG(ml)} ml je Reifen)` : ''}`, nurDichtmilch: true, wer: 'Gregor', ...dicht },
     { id: 'W15', t: 'Akku-Ladestand prüfen (Lagerung)', fix: { feld: 'eingelagert_seit', monate: 6 }, einmalig: true, nurEingelagert: true, wer: 'Gregor', quelle: 'Bosch', hinweis: 'Ziel 30–60 %, Lagerung ideal 10–20 °C' },
     { id: 'W16', t: 'Rad im Lager bewegen', wochen: 3, nurEingelagert: true, start: 'eingelagert_seit', wer: 'Gregor', quelle: 'Cube', hinweis: 'alle 2–3 Wochen anheben, Räder und Kurbel rückwärts drehen' },
     { id: 'W17', t: 'HUK-Verschleißschutz endet – prüfen, ggf. kündigen', fix: { feld: 'rechnung_datum', monate: 36 }, einmalig: true, vorlaufTage: 61, wer: 'Gregor', quelle: 'HUK VFS A.3.2.2, B.2', hinweis: 'Kündigung spätestens 1 Monat vor Ende des Versicherungsjahres' },
@@ -162,7 +173,7 @@ function intervallText(a) {
 function faelligkeit(a, ctx) {
   const t = ctx.termine;
   const res = { a, status: 'ok', text: '', zuletzt: null, rest: Infinity };
-  if (a.nurTubeless && !ctx.tubeless) return { ...res, status: 'inaktiv', text: 'nur bei tubeless (laut aktivem Setup)' };
+  if (a.nurDichtmilch && !ctx.dichtmilch) return { ...res, status: 'inaktiv', text: 'nur mit Dichtmilch – im aktiven Setup unter Reifen → System „Tubeless“ oder „Schlauch + Dichtmilch“ wählen' };
   if (a.nurAxs && !ctx.axs) return { ...res, status: 'inaktiv', text: 'nur bei SRAM-AXS-Schaltung (laut „Mein Rad“)' };
   if (a.nurEingelagert && !t.eingelagert_seit) return { ...res, status: 'inaktiv', text: 'nur während der Einlagerung' };
   const seit = a.nurEingelagert ? t.eingelagert_seit : null;
@@ -219,7 +230,8 @@ function faelligkeit(a, ctx) {
 function wartungCtx() {
   const s = aktuellerStand();
   const akt = aktivesSetup();
-  return { km: s.km, h: s.h, termine: profil(), tubeless: !!(akt && akt.data.reifen && akt.data.reifen.system === 'Tubeless'), axs: rad().axs };
+  const sys = akt && akt.data.reifen ? akt.data.reifen.system : null;
+  return { km: s.km, h: s.h, termine: profil(), tubeless: sys === 'Tubeless', dichtmilch: sys === 'Tubeless' || sys === REIFEN_SCHLAUCH_DICHT, axs: rad().axs };
 }
 function aufgabenStatus() {
   const ctx = wartungCtx();

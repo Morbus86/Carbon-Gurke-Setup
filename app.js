@@ -3,7 +3,7 @@
    Daten: lokal (offline) + Google Apps Script (Sheet). KI: Claude über das Apps Script.
    Ausstattung des Rads: rad.js („Mein Rad“). */
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const LS = { records: 'cgs.records.v1', queue: 'cgs.queue.v1', settings: 'cgs.settings.v1', meta: 'cgs.meta.v1' };
 
 /* =========================================================
@@ -32,7 +32,7 @@ const SECTIONS = [
   { key: 'reifen', titel: 'Reifen', kurz: 'Reifen', untertitel: 'Reifen und Laufräder', felder: [
     { k: 'vorne_bar', l: 'Druck vorne', u: 'bar', t: 'num', btn: 0.1, top: true },
     { k: 'hinten_bar', l: 'Druck hinten', u: 'bar', t: 'num', btn: 0.1, top: true },
-    { k: 'system', l: 'System', t: 'select', opt: ['Schlauch', 'Tubeless'], top: true },
+    { k: 'system', l: 'System', t: 'select', opt: ['Schlauch', 'Schlauch + Dichtmilch', 'Tubeless'], top: true },
     { k: 'modell_vorne', l: 'Reifen vorne', t: 'text', ph: 'z. B. Nobby Nic 2.6', ki: false },
     { k: 'modell_hinten', l: 'Reifen hinten', t: 'text', ph: 'z. B. Nobby Nic 2.6', ki: false },
   ]},
@@ -90,6 +90,7 @@ const PROFIL_FELDER = [
   { k: 'daempfer_max_psi', l: 'Dämpfer max. Druck (Aufkleber)', u: 'psi', d: null, btn: 5 },
   { k: 'sag_ziel_gabel', l: 'Sag-Ziel Gabel', u: '%', d: 20, btn: 1 },
   { k: 'sag_ziel_daempfer', l: 'Sag-Ziel Dämpfer', u: '%', d: 30, btn: 1 },
+  { k: 'dichtmilch_ml', l: 'Dichtmilch je Reifen', u: 'ml', d: null, btn: 5 },
 ];
 
 const CHIPS = [
