@@ -3,7 +3,7 @@
    Daten: lokal (offline) + Google Apps Script (Sheet). KI: Claude über das Apps Script.
    Ausstattung des Rads: rad.js („Mein Rad“). */
 
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 const LS = { records: 'cgs.records.v1', queue: 'cgs.queue.v1', settings: 'cgs.settings.v1', meta: 'cgs.meta.v1' };
 
 /* =========================================================
@@ -57,6 +57,16 @@ const SECTIONS = [
 const BOSCH_MODI = ['Eco', 'Eco+', 'Tour', 'Tour+', 'Sport', 'Sprint', 'Auto', 'eMTB', 'eMTB+', 'Turbo'];
 const MODI_600 = ['Turbo', 'eMTB+', 'Auto'];
 const MODI_BOOST_STANDARD = ['eMTB', 'eMTB+'];
+/* Charakter der Modi (seit 1.5.0) – Quelle: E-MOUNTAINBIKE, „Mehr als Einstellungen: Wie die Bosch-Modi euer Fahrverhalten verändern“ (Dez. 2026) */
+const MODUS_CHARAKTER = {
+  'Tour': 'gleichmäßig – verstärkt deine Kraft linear',
+  'Tour+': 'progressiv bis ca. 340 % – je fester du trittst, desto mehr Hilfe; fordert Eigenleistung, sparsam',
+  'eMTB': 'Allrounder – schon bei wenig Pedaldruck viel Unterstützung, gut für Trails',
+  'eMTB+': 'bis ca. 400 % mit Dynamic Control (passt sich dem Grip an) – erste Wahl für technische Anstiege und rutschigen Boden',
+  'Turbo': 'maximale, direkte Kraft bis in hohe Trittfrequenzen – für Transfers und schnelle Höhenmeter',
+};
+/* Wirkung einer übernommenen Änderung nach der Testfahrt (seit 1.5.0) */
+const WIRKUNGEN = ['besser', 'kein Unterschied', 'schlechter'];
 const KIOX_PLAETZE = ['1', '2', '3', '4'];
 
 const BOSCH_GLOBAL = [
@@ -97,7 +107,8 @@ const CHIPS = [
   'Gabel zu hart / unsensibel', 'Gabel taucht beim Bremsen weg', 'Gabel schlägt durch', 'Gabel kickt / federt zu schnell zurück',
   'Heck zu hart / bockt', 'Heck wippt / sackt durch', 'Heck schlägt durch', 'Heck kickt',
   'Zu wenig Grip vorne', 'Zu wenig Grip hinten', 'Reifen walkt / schwammig',
-  'Motor zu ruppig am Trail', 'Zu wenig Unterstützung bergauf', 'Akku leert sich zu schnell', 'Sitzposition unbequem',
+  'Motor zu ruppig am Trail', 'Motor schiebt zu lange nach', 'Hinterrad dreht bergauf durch', 'Zu wenig Unterstützung bergauf',
+  'Will mehr selbst treten', 'Akku leert sich zu schnell', 'Sitzposition unbequem',
 ];
 
 /* Feld-Registry */
@@ -368,6 +379,7 @@ function lesbarFeedback(rec) {
     Rückmeldung: d.text || '', Bedingungen: d.untergrund || '', Strecke: d.strecke || '',
     Diagnose: ki.diagnose || '', Änderungen: (ki.aenderungen || []).map(a => `${(FIELD_MAP.get(a.pfad) || { label: a.pfad }).label} → ${a.nach}${a.einheit ? ' ' + a.einheit : ''}`).join('; '),
     Status: d.status || '',
+    Wirkung: d.wirkung ? `${d.wirkung}${d.wirkung_notiz ? ' – ' + d.wirkung_notiz : ''}` : '',
   };
 }
 
@@ -428,8 +440,38 @@ const BOSCH_HINWEISE = [
   '- Extended Boost: Stufe 0 (aus) bis 10 (max. ca. 2 m Nachlauf), je Modus.',
   '- Traktionskontrolle je Modus: aus, niedrig, mittel, hoch. Trocken eher weniger Eingriff, lose oder nass mehr.',
   '- Drivetrain Tensioner (Kettenvorspannung) je Modus nur an/aus, Standard aus. Weniger Pedal-Leerweg, direkterer Antritt im technischen Gelände.',
-  '- Höchstens 4 Modi als Favoriten auf dem Kiox.',
+  '- Höchstens 4 Modi als Favoriten auf dem Kiox. Welche Modi es am Rad gibt, legt der Radhersteller fest – nur Modi mit Werten im Setup gelten als vorhanden.',
+  '',
+  'FAHRMODI – CHARAKTER (Quelle: E-MOUNTAINBIKE-Artikel zu den Bosch-Modi, Dez. 2026):',
+  '- Tour: verstärkt die Eigenleistung weitgehend linear (Vergleichsbasis).',
+  '- Tour+: dynamisch, stufenlos bis ca. 340 %. Bei wenig Pedaldruck zurückhaltend, bei mehr Druck progressiv mehr Hilfe. Fordert mehr Eigenleistung, Verbrauch moderat – für Touren und Fitness.',
+  '- eMTB: dynamisch zwischen Tour und Turbo. Baut früher auf als Tour+ und liefert schon bei wenig Pedaldruck viel Unterstützung. Allrounder für Trails und technische Anstiege.',
+  '- eMTB+: bis ca. 400 %, mit Dynamic Control (berücksichtigt den Grip, wechselt je nach Lage zwischen kontrollierender und direkter Charakteristik). Extended Boost fein dosierbar. Erste Wahl für technische Anstiege und losen oder nassen Untergrund.',
+  '- Turbo: maximale, direkte Unterstützung bis in hohe Trittfrequenzen – für Transfers und schnelle Höhenmeter.',
+  '- Gregor ist Einsteiger: gut kontrollierbar sind eMTB und eMTB+. Mehr Eigenleistung und Reichweite: Tour+.',
+  '',
+  'REGLER-WIRKUNG (ergänzt die Diagnose-Hilfe):',
+  '- Antritt zu heftig oder ruppig: Dynamik −1. Im Turbo verbessert weniger Dynamik auch die Traktion.',
+  '- Motor schiebt nach dem letzten Tritt zu lange nach: Extended Boost −1. Mehr Boost hilft an Stufen und Wurzeln bergauf, verlangt aber präziseres Timing.',
+  '- Gregor will bei gleichem Tempo mehr selbst treten: Unterstützung −1 oder Tour+ statt eMTB.',
+  '- Hinterrad dreht bergauf durch: Traktionskontrolle eine Stufe höher oder eMTB+ statt Turbo bzw. eMTB.',
+  '- Ein höheres Drehmoment-Limit bringt allein keine Mehrleistung; ein zu niedriges kann aber verhindern, dass die eingestellte Unterstützung erreicht wird.',
+  '- Niedrigere max. Geschwindigkeit (Unterstützung endet früher) spart Akku, verlangt aber mehr Eigenleistung.',
+  '- Wie beim Fahrwerk: pro Testfahrt nur einen Bosch-Wert ändern.',
+  '',
+  'WIRKUNG IM VERLAUF:',
+  '- Nach jeder übernommenen Änderung trägt Gregor die Wirkung ein: besser, kein Unterschied oder schlechter.',
+  '- „kein Unterschied“: diese Richtung nicht weiter verfolgen, andere Ursache prüfen. „schlechter“: zuerst die Rücknahme vorschlagen. „besser“: darauf aufbauen.',
+  '- Steht bei der letzten übernommenen Änderung „Wirkung: noch nicht eingetragen“, in den Rückfragen danach fragen.',
 ].join('\n');
+function vorschlagListe(ki) {
+  return ((ki && ki.aenderungen) || []).map(a => `${(FIELD_MAP.get(a.pfad) || { label: a.pfad }).label} → ${a.nach}${a.einheit ? ' ' + a.einheit : ''}`).join('; ');
+}
+function wirkungText(r) {
+  const d = r.data || {};
+  if (d.status !== 'übernommen') return '';
+  return d.wirkung ? `, Wirkung: ${d.wirkung}${d.wirkung_notiz ? ` – ${d.wirkung_notiz}` : ''}` : ', Wirkung: noch nicht eingetragen';
+}
 function kiNachricht(fb) {
   const s = aktivesSetup();
   const d = s.data;
@@ -471,8 +513,8 @@ function kiNachricht(fb) {
   L.push('VERLAUF (neueste zuerst):');
   const ereignisse = [
     ...setups().slice(0, 6).map(r => ({ zeit: r.created, text: `${fmtDate(r.created)} Setup „${r.data.name || ''}“ (${r.data.anlass || '–'}): ${diff(vorgaenger(r) && vorgaenger(r).data, r.data).map(x => `${x.f.label} ${x.von} → ${x.nach}`).join('; ') || 'Basis-Setup'}` })),
-    ...feedbacks().filter(r => r.id !== fb.id).slice(0, 4).map(r => ({ zeit: r.created, text: `${fmtDate(r.created)} Rückmeldung: „${r.data.text}“${r.data.ki ? ` → KI: ${r.data.ki.diagnose} (Status: ${r.data.status})` : ''}` })),
-  ].sort((a, b) => b.zeit.localeCompare(a.zeit)).slice(0, 8);
+    ...feedbacks().filter(r => r.id !== fb.id).slice(0, 6).map(r => ({ zeit: r.created, text: `${fmtDate(r.created)} Rückmeldung: „${r.data.text}“${r.data.ki ? ` → KI: ${r.data.ki.diagnose}${vorschlagListe(r.data.ki) ? ` [Vorschlag: ${vorschlagListe(r.data.ki)}]` : ''} (Status: ${r.data.status}${wirkungText(r)})` : ''}` })),
+  ].sort((a, b) => b.zeit.localeCompare(a.zeit)).slice(0, 10);
   if (!ereignisse.length) L.push('- (noch kein Verlauf)');
   for (const e of ereignisse) L.push(`- ${e.text}`);
   L.push('');
@@ -639,6 +681,7 @@ function viewAktiv() {
         <button class="btn" data-view-go="ki">KI-Tipp holen</button>
       </div>
     </section>
+    ${wirkungKarte()}
     ${wartungTeaser()}
     <div class="grid">
       ${SECTIONS.filter(x => x.key !== 'kontext').map(x => sectionKarte(x, d)).join('')}
@@ -647,12 +690,39 @@ function viewAktiv() {
     </div>`;
 }
 
+/* Wirkung nach der Testfahrt (seit 1.5.0) */
+function wirkungBlock(fb, ohneTitel) {
+  const d = fb.data || {};
+  if (d.status !== 'übernommen') return '';
+  if (d.wirkung) {
+    const cls = d.wirkung === 'besser' ? 'ok' : d.wirkung === 'schlechter' ? 'warn' : '';
+    return `<p class="small">Wirkung: <span class="badge ${cls}">${esc(d.wirkung)}</span>${d.wirkung_notiz ? ` ${esc(d.wirkung_notiz)}` : ''} <button class="btn sm ghost" data-act="wirkung-aendern" data-id="${fb.id}">ändern</button></p>`;
+  }
+  return `<div class="wirkung">
+    ${ohneTitel ? '' : '<p class="small"><strong>Wie hat die Änderung gewirkt?</strong></p>'}
+    <input type="text" id="wn-${fb.id}" placeholder="Notiz, optional (z. B. Strecke, Gefühl)" maxlength="200" autocomplete="off">
+    <div class="actions sm">${WIRKUNGEN.map(w => `<button class="btn sm" data-act="wirkung" data-wert="${esc(w)}" data-id="${fb.id}">${esc(w)}</button>`).join('')}</div>
+  </div>`;
+}
+function wirkungKarte() {
+  const fb = feedbacks().find(r => r.data.status === 'übernommen' && !r.data.wirkung);
+  if (!fb) return '';
+  const vs = vorschlagListe(fb.data.ki);
+  return `<section class="card">
+    <div class="eyebrow">Nach der Testfahrt</div>
+    <h3>Wie hat die letzte Änderung gewirkt?</h3>
+    <p class="small muted">${esc(fmtDate(fb.created))} · „${esc(fb.data.text)}“${vs ? ` · ${esc(vs)}` : ''}</p>
+    ${wirkungBlock(fb, true)}
+    <p class="small muted">Claude sieht die Wirkung im Verlauf und wiederholt nichts, was nicht geholfen hat.</p>
+  </section>`;
+}
+
 function viewKi() {
   const s = aktivesSetup();
   const k = ui.ki;
   const erg = k.ergebnis && store.records[k.ergebnis];
   const ohneBackend = !backendOk();
-  return `<section class="card">
+  return `${wirkungKarte()}<section class="card">
       <div class="eyebrow">KI-Tipp</div>
       <h2>Wie fährt sich's?</h2>
       <p class="muted small">Beschreib, was dir aufgefallen ist. Claude bekommt dein aktives Setup und den Verlauf und schlägt <strong>eine</strong> Änderung vor – du entscheidest, ob du sie übernimmst.</p>
@@ -737,6 +807,7 @@ function verlaufFeedback(r) {
       <p class="quote">„${esc(d.text)}“</p>
       ${ki ? `<p class="small"><strong>Claude:</strong> ${esc(ki.diagnose || '')}</p>
         ${(ki.aenderungen || []).length ? `<ul class="diff">${ki.aenderungen.map(a => `<li><span>${esc((FIELD_MAP.get(a.pfad) || { label: a.pfad }).label)}</span><span>→ <b>${esc(a.nach)}${a.einheit ? ' ' + esc(a.einheit) : ''}</b></span></li>`).join('')}</ul>` : ''}` : (d.fehler ? `<p class="small warntext">${esc(d.fehler)}</p>` : '')}
+      ${wirkungBlock(r)}
       <div class="actions sm">
         ${d.status === 'ohne KI' ? `<button class="btn sm" data-act="ki-nachholen" data-id="${r.id}">KI-Tipp holen</button>` : ''}
         ${d.status === 'offen' ? `<button class="btn sm" data-act="ki-zeigen" data-id="${r.id}">Vorschlag ansehen</button>` : ''}
@@ -827,7 +898,7 @@ function frow(f, data, hl) {
   </div>`;
 }
 function modusInfo(m) {
-  const t = [];
+  const t = MODUS_CHARAKTER[m] ? [MODUS_CHARAKTER[m]] : [];
   if (MODI_600.includes(m)) t.push('bis 600 % Unterstützung bis 15 km/h (Upgrade 2.0)');
   if (MODI_BOOST_STANDARD.includes(m)) t.push('Extended Boost ab Werk aktiv');
   if (m === 'Eco+') t.push('Motor setzt erst ab einer Lastschwelle ein');
@@ -1040,6 +1111,26 @@ document.addEventListener('click', async ev => {
     case 'ed-abbrechen': goto('aktiv'); break;
     case 'ed-speichern': speichereEditor(); break;
     case 'ki': await kiAnfrage(); break;
+    case 'wirkung': {
+      const fb = store.records[id];
+      if (!fb) break;
+      const n = $(`#wn-${id}`);
+      fb.data.wirkung = btn.dataset.wert;
+      fb.data.wirkung_notiz = n && n.value.trim() ? n.value.trim().slice(0, 200) : null;
+      fb.data.wirkung_am = nowIso();
+      putRecord(fb);
+      toast(`Wirkung gespeichert: ${fb.data.wirkung}`);
+      render();
+      break;
+    }
+    case 'wirkung-aendern': {
+      const fb = store.records[id];
+      if (!fb) break;
+      fb.data.wirkung = null; fb.data.wirkung_notiz = null; fb.data.wirkung_am = null;
+      putRecord(fb);
+      render();
+      break;
+    }
     case 'ki-neu': ui.ki = { text: '', untergrund: '', strecke: '', laden: false, ergebnis: null, fehler: null, feedbackId: null }; render(); $('#ki-text') && $('#ki-text').focus(); break;
     case 'ki-nachholen': {
       const r = store.records[id];
